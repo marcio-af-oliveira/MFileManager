@@ -23,7 +23,10 @@ const frontendDir = process.env.FRONTEND_DIST ?? join(serverDir, "../../frontend
 
 const start = async (): Promise<void> => {
   const app = Fastify({ logger: true });
-  await app.register(cors, { origin: true });
+  await app.register(cors, {
+    origin: true,
+    credentials: true
+  });
   await app.register(cookie);
   await app.register(multipart);
   const hasFrontendDist = existsSync(frontendDir);

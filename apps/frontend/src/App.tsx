@@ -147,6 +147,38 @@ export const App = (): JSX.Element => {
     return /\.(zip|7z|rar|tar|tgz|tar\.gz|tbz2|tar\.bz2|txz|tar\.xz|gz|bz2|xz)$/i.test(entry.name) ? entry : null;
   }, [selectedEntries]);
 
+  const normalizePath = (path: string): string => {
+    const trimmed = path.trim();
+    if (!trimmed) return "/";
+    if (!trimmed.startsWith("/")) return `/${trimmed}`;
+    return trimmed;
+  };
+
+  const parentPath = (path: string): string => {
+    const normalized = normalizePath(path).replace(/\/+$/, "");
+    if (!normalized || normalized === "/") {
+      return "/";
+    }
+    const idx = normalized.lastIndexOf("/");
+    return idx <= 0 ? "/" : normalized.slice(0, idx);
+  };
+
+  const pathSegments = useMemo(() => {
+    const currentPath = normalizePath(activeTab?.currentPath ?? "/");
+    if (currentPath === "/") {
+      return [{ label: "Root", path: "/" }];
+    }
+
+    const names = currentPath.split("/").filter(Boolean);
+    const segments = [{ label: "Root", path: "/" }];
+    let built = "";
+    for (const name of names) {
+      built += `/${name}`;
+      segments.push({ label: name, path: built });
+    }
+    return segments;
+  }, [activeTab?.currentPath]);
+
   const refreshStorages = useCallback(async () => {
     const data = await listStorages();
     setStorages(data);
@@ -475,38 +507,6 @@ export const App = (): JSX.Element => {
     if (!activeTab) return;
     setTabs((current) => current.map((tab) => (tab.id === activeTab.id ? { ...tab, storageId, currentPath: path } : tab)));
   };
-
-  const normalizePath = (path: string): string => {
-    const trimmed = path.trim();
-    if (!trimmed) return "/";
-    if (!trimmed.startsWith("/")) return `/${trimmed}`;
-    return trimmed;
-  };
-
-  const parentPath = (path: string): string => {
-    const normalized = normalizePath(path).replace(/\/+$/, "");
-    if (!normalized || normalized === "/") {
-      return "/";
-    }
-    const idx = normalized.lastIndexOf("/");
-    return idx <= 0 ? "/" : normalized.slice(0, idx);
-  };
-
-  const pathSegments = useMemo(() => {
-    const currentPath = normalizePath(activeTab?.currentPath ?? "/");
-    if (currentPath === "/") {
-      return [{ label: "Root", path: "/" }];
-    }
-
-    const names = currentPath.split("/").filter(Boolean);
-    const segments = [{ label: "Root", path: "/" }];
-    let built = "";
-    for (const name of names) {
-      built += `/${name}`;
-      segments.push({ label: name, path: built });
-    }
-    return segments;
-  }, [activeTab?.currentPath]);
 
   const onOpenEntry = (entry: FileSystemEntry): void => {
     if (entry.type === "folder") {

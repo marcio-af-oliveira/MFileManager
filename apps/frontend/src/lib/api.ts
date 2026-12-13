@@ -1,7 +1,7 @@
 import type { DriverMetadata, FileSystemEntry, SearchResult, StorageConfig, TaskItem } from "@mfm/shared";
 
 export const apiGet = async <T>(url: string, signal?: AbortSignal): Promise<T> => {
-  const response = await fetch(url, { signal });
+  const response = await fetch(url, { signal, credentials: "include" });
   if (!response.ok) {
     throw new Error(await response.text());
   }
@@ -12,6 +12,7 @@ export const apiGet = async <T>(url: string, signal?: AbortSignal): Promise<T> =
 export const apiSend = async <T>(url: string, method: string, body?: unknown): Promise<T> => {
   const response = await fetch(url, {
     method,
+    credentials: "include",
     headers: {
       "Content-Type": "application/json"
     },
