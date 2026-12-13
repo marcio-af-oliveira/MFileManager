@@ -2,7 +2,7 @@ version: "3.9"
 
 services:
   mfilemanager:
-    image: ${MFM_IMAGE:-ghcr.io/marcio-af-oliveira/mfilemanager:0.0.2}
+    image: ghcr.io/marcio-af-oliveira/mfilemanager:latest
     container_name: mfilemanager
     restart: unless-stopped
     environment:
@@ -13,9 +13,6 @@ services:
       - "3400:3400"
     volumes:
       - mfm_data:/app/data
-      - /mnt:/mnt:rslave
-      - /media:/media:rslave
-      - /volumes:/volumes:rslave
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3400/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
