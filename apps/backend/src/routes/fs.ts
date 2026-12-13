@@ -1,11 +1,18 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import type { StorageConfig } from "@mfm/shared";
 import type { AppContext } from "../app-context.js";
 import { LocalStorageDriver } from "../drivers/local-storage-driver.js";
+
+const execFileAsync = promisify(execFile);
+
+const isArchivePath = (path: string): boolean =>
+  /\.(zip|7z|rar|tar|tgz|tar\.gz|tbz2|tar\.bz2|txz|tar\.xz|gz|bz2|xz)$/i.test(path);
 
 const mustLocalDriver = (ctx: AppContext, storageId: string): { storage: StorageConfig; driver: LocalStorageDriver } => {
   const storage = ctx.storageService.mustFind(storageId);
@@ -198,6 +205,106 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     ctx.taskManager.touch(task);
     await ctx.persist();
     return { ok: true, data: task };
+  });
+
+  app.post("/api/fs/extract", async (request, reply) => {
+    const body = request.body as { storageId?: string; archivePath?: string; destinationPath?: string };
+    if (!body.storageId || !body.archivePath || !body.destinationPath) {
+      return reply.status(400).send({ ok: false, error: "storageId, archivePath and destinationPath are required" });
+    }
+    if (!isArchivePath(body.archivePath)) {
+      return reply.status(400).send({ ok: false, error: "Selected file is not a supported archive" });
+    }
+
+    const task = ctx.taskManager.createTask("extract", `Extract ${body.archivePath} -> ${body.destinationPath}`, body.archivePath, body.destinationPath);
+    task.status = "running";
+    ctx.taskManager.touch(task);
+
+    void (async () => {
+      try {
+        const { storage, driver } = mustLocalDriver(ctx, body.storageId!);
+        const archiveAbs = driver.resolvePath(storage, body.archivePath!);
+        const destinationAbs = driver.resolvePath(storage, body.destinationPath!);
+
+        await (await import("node:fs/promises")).mkdir(destinationAbs, { recursive: true });
+
+        // Use 7z for broad archive support (zip/7z/rar/tar/gz/bz2/xz and others supported by p7zip).
+        await execFileAsync("7z", ["x", "-y", `-o${destinationAbs}`, archiveAbs], {
+          maxBuffer: 10 * 1024 * 1024
+        });
+
+        task.status = "completed";
+        task.progress.percent = 100;
+        task.updatedAt = new Date().toISOString();
+        ctx.taskManager.touch(task);
+        ctx.folderSizeCache.invalidate(body.storageId!, body.destinationPath!);
+        await ctx.persist();
+      } catch (error) {
+        task.status = "failed";
+        task.errorLog = error instanceof Error ? error.message : String(error);
+        ctx.taskManager.touch(task);
+      }
+    })();
+
+    return { ok: true, data: task };
+  });
+
+  app.get("/api/fs/validate-sizes", async (request, reply) => {
+    const query = request.query as { storageId?: string; path?: string };
+    if (!query.storageId || !query.path) {
+      return reply.status(400).send({ ok: false, error: "storageId and path are required" });
+    }
+
+    const storage = ctx.storageService.mustFind(query.storageId);
+    const driver = ctx.drivers.resolve(storage);
+
+    const seen = new Set<string>();
+    let totalFiles = 0;
+    let totalFolders = 0;
+    let totalBytes = 0;
+
+    const results: Array<{ path: string; type: "file" | "folder"; sizeBytes: number | null }> = [];
+
+    const walk = async (folderPath: string): Promise<void> => {
+      if (seen.has(folderPath)) {
+        return;
+      }
+      seen.add(folderPath);
+
+      const entries = await driver.list(storage, folderPath);
+      for (const entry of entries) {
+        if (entry.type === "file") {
+          totalFiles += 1;
+          if (typeof entry.sizeBytes === "number") {
+            totalBytes += entry.sizeBytes;
+          }
+          results.push({ path: entry.path, type: "file", sizeBytes: entry.sizeBytes });
+          continue;
+        }
+
+        totalFolders += 1;
+        const folderSize = await driver.folderSize(storage, entry.path);
+        totalBytes += folderSize;
+        results.push({ path: entry.path, type: "folder", sizeBytes: folderSize });
+        ctx.folderSizeCache.set(query.storageId!, entry.path, folderSize);
+        await walk(entry.path);
+      }
+    };
+
+    await walk(query.path);
+    await ctx.persist();
+
+    return {
+      ok: true,
+      data: {
+        path: query.path,
+        totalFiles,
+        totalFolders,
+        totalEntries: totalFiles + totalFolders,
+        aggregateBytes: totalBytes,
+        entries: results
+      }
+    };
   });
 
   app.get("/api/fs/download", async (request, reply) => {

@@ -7,7 +7,26 @@ import { DriverRegistry } from "./driver-registry.js";
 export class StorageService {
   constructor(private state: PersistedState, private readonly drivers: DriverRegistry) {}
 
+  private sortByOrder(): void {
+    this.state.storages.sort((a, b) => a.order - b.order);
+  }
+
+  private normalizeOrder(): void {
+    this.sortByOrder();
+    this.state.storages.forEach((storage, index) => {
+      storage.order = index;
+    });
+  }
+
+  private suggestAccentColor(): AccentColor {
+    const palette: AccentColor[] = ["#38bdf8", "#10b981", "#f59e0b", "#8b5cf6", "#f43f5e", "#06b6d4", "#14b8a6", "#6366f1"];
+    const used = new Set(this.state.storages.map((s) => s.accentColor));
+    const free = palette.find((color) => !used.has(color));
+    return free ?? palette[this.state.storages.length % palette.length];
+  }
+
   getAll(): StorageConfig[] {
+    this.sortByOrder();
     return this.state.storages;
   }
 
@@ -18,6 +37,10 @@ export class StorageService {
   async refreshMetrics(): Promise<StorageConfig[]> {
     await Promise.all(
       this.state.storages.map(async (storage) => {
+        if (storage.disabled) {
+          storage.online = false;
+          return;
+        }
         const driver = this.drivers.resolve(storage);
         try {
           storage.usage = await driver.usage(storage);
@@ -36,7 +59,11 @@ export class StorageService {
       id: input.id ?? nanoid(),
       name: input.name ?? "New Storage",
       provider: input.provider ?? "local",
-      accentColor: (input.accentColor ?? "sky") as AccentColor,
+      accentColor: (input.accentColor ?? this.suggestAccentColor()) as AccentColor,
+      mountPath: input.mountPath ?? "/",
+      order: input.order ?? this.state.storages.length,
+      remark: input.remark,
+      disabled: input.disabled ?? false,
       online: true,
       rootPath: input.rootPath ?? "/",
       usage: { totalBytes: null, usedBytes: null, freeBytes: null, usedPercent: null },
@@ -45,6 +72,7 @@ export class StorageService {
       options: input.options ?? {}
     };
     this.state.storages.push(storage);
+    this.normalizeOrder();
     return storage;
   }
 
@@ -54,11 +82,53 @@ export class StorageService {
       throw new Error("Storage not found");
     }
     Object.assign(storage, patch);
+    this.normalizeOrder();
     return storage;
+  }
+
+  removeStorage(storageId: string): StorageConfig {
+    const index = this.state.storages.findIndex((s) => s.id === storageId);
+    if (index === -1) {
+      throw new Error("Storage not found");
+    }
+    const [removed] = this.state.storages.splice(index, 1);
+    this.normalizeOrder();
+    return removed;
+  }
+
+  reorderStorages(ids: string[]): StorageConfig[] {
+    if (ids.length !== this.state.storages.length) {
+      throw new Error("ids must include all storages");
+    }
+
+    const storagesById = new Map(this.state.storages.map((storage) => [storage.id, storage]));
+    const reordered: StorageConfig[] = [];
+
+    for (const id of ids) {
+      const storage = storagesById.get(id);
+      if (!storage) {
+        throw new Error(`Storage ${id} not found`);
+      }
+      reordered.push(storage);
+      storagesById.delete(id);
+    }
+
+    if (storagesById.size > 0) {
+      throw new Error("ids must include all storages without duplicates");
+    }
+
+    this.state.storages = reordered;
+    this.normalizeOrder();
+    return this.state.storages;
   }
 
   addPin(storageId: string, path: string, label?: string): PinnedFolder {
     const storage = this.mustFind(storageId);
+    const existing = storage.pinnedFolders.find((pin) => pin.path === path);
+    if (existing) {
+      existing.label = label ?? existing.label;
+      return existing;
+    }
     const pin: PinnedFolder = {
       id: nanoid(),
       storageId,

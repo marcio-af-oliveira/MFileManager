@@ -3,20 +3,7 @@ import { dirname } from "node:path";
 import type { PersistedState } from "../types.js";
 
 const defaultState = (): PersistedState => ({
-  storages: [
-    {
-      id: "local-main",
-      name: "Local Main",
-      provider: "local",
-      accentColor: "sky",
-      online: true,
-      rootPath: "/",
-      usage: { totalBytes: null, usedBytes: null, freeBytes: null, usedPercent: null },
-      externalMounts: [],
-      pinnedFolders: [],
-      options: { rootPath: "/", mountRoots: ["/mnt", "/media", "/volumes"] }
-    }
-  ],
+  storages: [],
   tasks: [],
   folderSizeCache: {}
 });

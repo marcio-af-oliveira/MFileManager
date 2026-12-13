@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import type { StorageConfig, TabState } from "@mfm/shared";
-import { accentClassMap } from "../../lib/accent";
+import { resolveAccentColor } from "../../lib/accent";
 import { CloseIcon, PlusIcon } from "../icons/AppIcons";
 
 interface TabBarProps {
@@ -27,22 +27,22 @@ export const TabBar = ({
   const storageById = new Map(storages.map((s) => [s.id, s]));
 
   return (
-    <div className="flex items-center gap-2 overflow-auto border-b border-[#e2d0b6] bg-[#f7ecdd] p-2">
+    <div className="ui-panel ui-border flex items-center gap-2 overflow-auto border-b p-2">
       {tabs.map((tab) => {
         const storage = storageById.get(tab.storageId);
-        const accent = storage ? accentClassMap[storage.accentColor] : "bg-slate-400";
+        const accent = storage ? resolveAccentColor(storage.accentColor) : "#94a3b8";
         return (
           <div
             key={tab.id}
             className={clsx(
               "group flex items-center gap-2 rounded-xl border px-3 py-2 text-sm transition",
               activeTabId === tab.id
-                ? "border-[#cda97f] bg-panel shadow"
-                : "border-transparent bg-[#efe0cc] hover:border-[#d8bf9f]"
+                ? "ui-border ui-panel shadow"
+                : "border-transparent bg-black/5 hover:border-[var(--border-main)]"
             )}
           >
             <button onClick={() => onActivate(tab.id)} className="flex items-center gap-2">
-              <span className={clsx("h-2.5 w-2.5 rounded-full", accent)} />
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: accent }} />
               <span className="max-w-40 truncate">{tab.title ?? tab.currentPath}</span>
             </button>
             <button className="text-xs text-muted" onClick={() => onTogglePin(tab.id)}>
@@ -57,7 +57,7 @@ export const TabBar = ({
           </div>
         );
       })}
-      <button className="rounded-xl border border-dashed border-[#c8ae8a] p-2" onClick={onCreate} title="New tab">
+      <button className="ui-border rounded-xl border border-dashed p-2" onClick={onCreate} title="New tab">
         <PlusIcon className="h-5 w-5" />
       </button>
     </div>

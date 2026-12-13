@@ -2,12 +2,16 @@ import { useEffect } from "react";
 import type { TaskItem } from "@mfm/shared";
 
 interface UseTaskStreamInput {
+  enabled: boolean;
   onSnapshot: (tasks: TaskItem[]) => void;
   onUpdate: (task: TaskItem) => void;
 }
 
-export const useTasksStream = ({ onSnapshot, onUpdate }: UseTaskStreamInput): void => {
+export const useTasksStream = ({ enabled, onSnapshot, onUpdate }: UseTaskStreamInput): void => {
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     const source = new EventSource("/api/tasks/stream");
     source.onmessage = (event) => {
       const payload = JSON.parse(event.data) as { type: string; tasks?: TaskItem[]; task?: TaskItem };
@@ -20,5 +24,5 @@ export const useTasksStream = ({ onSnapshot, onUpdate }: UseTaskStreamInput): vo
     };
 
     return () => source.close();
-  }, [onSnapshot, onUpdate]);
+  }, [enabled, onSnapshot, onUpdate]);
 };

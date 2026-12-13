@@ -49,24 +49,24 @@ export const BaseModal = ({
       role="presentation"
     >
       <div
-        className="w-full max-w-2xl animate-rise rounded-2xl border border-[#dcc6a8] bg-panel shadow-pop"
+        className="ui-panel ui-border w-full max-w-2xl animate-rise rounded-2xl border shadow-pop"
         onMouseDown={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
-        <header className="flex items-center justify-between border-b border-[#e7d6bf] p-4">
+        <header className="ui-border flex items-center justify-between border-b p-4">
           <h2 className="font-display text-xl">{title}</h2>
-          <button className="rounded-lg p-2 hover:bg-[#f5ecdf]" onClick={onClose}>
+          <button className="ui-row-hover rounded-lg p-2" onClick={onClose}>
             <CloseIcon className="h-5 w-5" />
           </button>
         </header>
         <div className="max-h-[70vh] overflow-auto p-4">{children}</div>
-        <footer className="flex justify-end gap-2 border-t border-[#e7d6bf] p-4">
-          <button className="rounded-xl border border-[#ccb28f] px-4 py-2" onClick={onClose}>
+        <footer className="ui-border flex justify-end gap-2 border-t p-4">
+          <button className="ui-border rounded-xl border px-4 py-2" onClick={onClose}>
             {cancelLabel}
           </button>
           {onConfirm ? (
-            <button className="rounded-xl bg-[#2a8f56] px-4 py-2 font-semibold text-white" onClick={onConfirm}>
+            <button className="rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white" onClick={onConfirm}>
               {confirmLabel}
             </button>
           ) : null}

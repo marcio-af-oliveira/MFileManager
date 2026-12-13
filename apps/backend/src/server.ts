@@ -2,10 +2,12 @@ import { dirname, join } from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
+import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import { AppContext } from "./app-context.js";
+import { registerAuthRoutes } from "./routes/auth.js";
 import { registerStorageRoutes } from "./routes/storages.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerFsRoutes } from "./routes/fs.js";
@@ -14,6 +16,7 @@ import { registerSearchRoutes } from "./routes/search.js";
 const port = Number(process.env.PORT ?? 3400);
 const host = process.env.HOST ?? "0.0.0.0";
 const dataDir = process.env.DATA_DIR ?? "/app/data";
+const dbFilePath = join(dataDir, "app.db");
 const serverFilePath = fileURLToPath(import.meta.url);
 const serverDir = dirname(serverFilePath);
 const frontendDir = process.env.FRONTEND_DIST ?? join(serverDir, "../../frontend/dist");
@@ -21,6 +24,7 @@ const frontendDir = process.env.FRONTEND_DIST ?? join(serverDir, "../../frontend
 const start = async (): Promise<void> => {
   const app = Fastify({ logger: true });
   await app.register(cors, { origin: true });
+  await app.register(cookie);
   await app.register(multipart);
   const hasFrontendDist = existsSync(frontendDir);
   if (hasFrontendDist) {
@@ -30,11 +34,25 @@ const start = async (): Promise<void> => {
     });
   }
 
-  const ctx = new AppContext(join(dataDir, "state.json"));
+  const ctx = new AppContext(join(dataDir, "state.json"), dbFilePath, dataDir);
   await ctx.init();
+
+  app.addHook("onRequest", async (request, reply) => {
+    if (!request.url.startsWith("/api")) {
+      return;
+    }
+    if (request.url === "/api/auth/login") {
+      return;
+    }
+    const session = ctx.authService.validateSession(request.cookies.mfm_session);
+    if (!session) {
+      return reply.status(401).send({ ok: false, error: "Unauthorized" });
+    }
+  });
 
   app.get("/health", async () => ({ ok: true }));
 
+  registerAuthRoutes(app, ctx);
   registerStorageRoutes(app, ctx);
   registerTaskRoutes(app, ctx);
   registerFsRoutes(app, ctx);

@@ -1,21 +1,17 @@
+import { z } from "zod";
+
 export type StorageProvider =
   | "local"
   | "s3"
+  | "webdav"
+  | "ftp"
+  | "filen"
   | "gdrive"
   | "onedrive"
-  | "webdav"
   | "sftp"
   | "smb";
 
-export type AccentColor =
-  | "sky"
-  | "emerald"
-  | "amber"
-  | "violet"
-  | "rose"
-  | "cyan"
-  | "teal"
-  | "indigo";
+export type AccentColor = string;
 
 export interface ExternalMount {
   id: string;
@@ -47,6 +43,10 @@ export interface StorageConfig {
   name: string;
   provider: StorageProvider;
   accentColor: AccentColor;
+  mountPath: string;
+  order: number;
+  remark?: string;
+  disabled: boolean;
   online: boolean;
   rootPath: string;
   usage: StorageUsage;
@@ -83,6 +83,7 @@ export type TaskType =
   | "upload"
   | "download"
   | "zip"
+  | "extract"
   | "offline-download"
   | "folder-size-scan"
   | "index";
@@ -139,3 +140,93 @@ export interface ApiResponse<T> {
   data: T;
   error?: string;
 }
+
+export type ThemeMode = "light" | "dark" | "system";
+
+export interface AuthUser {
+  username: string;
+}
+
+export interface AuthLoginBody {
+  username: string;
+  password: string;
+}
+
+export interface ThemeSettings {
+  mode: ThemeMode;
+}
+
+export interface DriverCapabilities {
+  canRead: boolean;
+  canWrite: boolean;
+  canCopyNative: boolean;
+  canMoveNative: boolean;
+  supportsRange: boolean;
+  supportsThumbnail: boolean;
+  supportsOfflineDownload: boolean;
+  supportsUsage: boolean;
+}
+
+export type DriverFieldType = "text" | "password" | "number" | "boolean" | "select";
+
+export interface DriverFieldOption {
+  label: string;
+  value: string;
+}
+
+export interface DriverConfigField {
+  key: string;
+  label: string;
+  type: DriverFieldType;
+  required: boolean;
+  defaultValue?: string | number | boolean;
+  placeholder?: string;
+  helpText?: string;
+  options?: DriverFieldOption[];
+}
+
+export interface DriverMetadata {
+  provider: StorageProvider;
+  displayName: string;
+  description: string;
+  icon: string;
+  capabilities: DriverCapabilities;
+  fields: DriverConfigField[];
+}
+
+export const authLoginSchema = z.object({
+  username: z.string().min(1),
+  password: z.string().min(1)
+});
+
+export const themeSettingsSchema = z.object({
+  mode: z.enum(["light", "dark", "system"])
+});
+
+export const storageProviderSchema = z.enum([
+  "local",
+  "s3",
+  "webdav",
+  "ftp",
+  "filen",
+  "gdrive",
+  "onedrive",
+  "sftp",
+  "smb"
+]);
+
+const legacyAccentSchema = z.enum([
+  "sky",
+  "emerald",
+  "amber",
+  "violet",
+  "rose",
+  "cyan",
+  "teal",
+  "indigo"
+]);
+
+export const accentColorSchema = z.union([
+  legacyAccentSchema,
+  z.string().regex(/^#[0-9a-fA-F]{6}$/)
+]);
