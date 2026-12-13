@@ -132,28 +132,67 @@ func (s *server) rootFor(r *http.Request) (fsops.Root, error) {
 		}
 		names = append(names, root.Name)
 	}
+	for _, spec := range s.roots {
+		if spec.Name == name {
+			return fsops.Root{}, &apiError{
+				status:  http.StatusNotFound,
+				code:    "ROOT_NOT_FOUND",
+				message: fmt.Sprintf("root %s is configured but not available; connect and mount the drive, or create the folder", name),
+			}
+		}
+	}
+	served := "none"
+	if len(names) > 0 {
+		served = strings.Join(names, ", ")
+	}
 	return fsops.Root{}, &apiError{
 		status:  http.StatusNotFound,
 		code:    "ROOT_NOT_FOUND",
-		message: fmt.Sprintf("agent has no root %s; configured roots: %s", name, strings.Join(names, ", ")),
+		message: fmt.Sprintf("agent has no root %s; served roots: %s. Add it to roots in config.yaml or connect a removable drive", name, served),
 	}
 }
 
-// allRoots returns the configured roots followed by each mounted removable drive. Mounts are read on every
-// request, so a drive that is plugged in or removed is picked up without restarting the agent.
-// Removable drives are rw unless the kernel mounted them read-only.
-func (s *server) allRoots() []fsops.Root {
-	roots := make([]fsops.Root, 0, len(s.roots))
-	roots = append(roots, s.roots...)
+// systemRoot is the root filesystem. It is always served as rw, unless the config sets its own mode for it.
+const systemRoot = "/"
 
-	mounts, err := s.readMounts()
-	if err != nil {
+// allRoots returns the roots served right now. Everything is checked on every request, so a drive that is
+// plugged in or removed is picked up without restarting the agent.
+// The system root is served first. A configured root whose directory is missing is skipped. A configured root
+// under a removable location is served only while mounted: after an unplug, the empty folder left behind would
+// send writes to the system disk. Mounted removable drives follow; they are rw unless the kernel mounted them
+// read-only.
+func (s *server) allRoots() []fsops.Root {
+	mounts, mountsErr := s.readMounts()
+	mounted := make(map[string]bool, len(mounts))
+	for _, drive := range mounts {
+		mounted[drive.MountPoint] = true
+	}
+
+	configured := make(map[string]bool, len(s.roots))
+	for _, spec := range s.roots {
+		configured[spec.Name] = true
+	}
+
+	roots := make([]fsops.Root, 0, len(s.roots)+1)
+	if !configured[systemRoot] {
+		if root, err := fsops.NewRoot(systemRoot, fsops.ModeRW); err == nil {
+			roots = append(roots, root)
+		}
+	}
+	for _, spec := range s.roots {
+		if mountsErr == nil && discovery.IsRemovableLocation(spec.Name) && !mounted[spec.Name] {
+			continue
+		}
+		root, err := fsops.NewRoot(spec.Name, spec.Mode)
+		if err != nil {
+			continue // missing or not mounted; served again once it appears
+		}
+		roots = append(roots, root)
+	}
+	if mountsErr != nil {
 		return roots
 	}
-	configured := make(map[string]bool, len(s.roots))
-	for _, root := range s.roots {
-		configured[root.Name] = true
-	}
+
 	for _, drive := range mounts {
 		if !drive.Removable || configured[drive.MountPoint] {
 			continue
@@ -183,16 +222,29 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.version})
 }
 
+// drives lists the roots the agent serves, so the app only offers drives it can actually use.
 func (s *server) drives(w http.ResponseWriter, _ *http.Request) {
-	drives, err := discovery.Discover()
-	if err != nil {
-		writeError(w, err)
-		return
+	roots := s.allRoots()
+	mounts, _ := s.readMounts() // without the mount table, drives are listed without FSType and Source
+	details := make(map[string]discovery.Drive, len(mounts))
+	for _, drive := range mounts {
+		details[drive.MountPoint] = drive
 	}
-	if drives == nil {
-		drives = []discovery.Drive{}
+
+	served := make([]discovery.Drive, 0, len(roots))
+	for _, root := range roots {
+		drive := details[root.Name]
+		drive.MountPoint = root.Name
+		drive.ReadOnly = root.Mode == fsops.ModeRO
+		total, used, free, err := discovery.Usage(root.Path)
+		if err != nil {
+			drive.ErrorMessage = err.Error()
+		} else {
+			drive.TotalBytes, drive.UsedBytes, drive.FreeBytes = total, used, free
+		}
+		served = append(served, drive)
 	}
-	writeJSON(w, http.StatusOK, drives)
+	writeJSON(w, http.StatusOK, served)
 }
 
 func (s *server) list(w http.ResponseWriter, r *http.Request) {

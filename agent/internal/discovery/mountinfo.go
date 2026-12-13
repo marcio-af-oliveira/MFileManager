@@ -107,6 +107,11 @@ func isRemovable(mountPoint, source string) bool {
 	return hasAnyPrefix(mountPoint, removablePrefixes) || deviceRemovable(source)
 }
 
+// IsRemovableLocation reports whether path is under a location where removable drives are mounted.
+func IsRemovableLocation(path string) bool {
+	return hasAnyPrefix(path, removablePrefixes)
+}
+
 // deviceIsRemovable reads /sys/class/block/<name>/removable for a /dev/<name> source.
 // Partitions carry no flag, so the parent disk's flag is used. Returns false when sysfs is absent.
 func deviceIsRemovable(source string) bool {

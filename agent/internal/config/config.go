@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -88,6 +89,10 @@ func Load(path string) (Config, error) {
 			mode = fsops.ModeRW
 		}
 		root, err := fsops.NewRoot(entry.Path, mode)
+		if errors.Is(err, fs.ErrNotExist) {
+			// Missing now, for example an unplugged drive. The server checks it again on every request.
+			root, err = fsops.Root{Name: filepath.Clean(entry.Path), Mode: mode}, nil
+		}
 		if err != nil {
 			return Config{}, err
 		}

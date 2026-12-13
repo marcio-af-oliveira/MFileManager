@@ -177,7 +177,8 @@ roots:
 - `path` must be an absolute path to an existing directory. Symlinks are resolved when the root is loaded.
 - `mode` is `rw` (read and write, the default) or `ro` (read only).
 - `roots` is optional. The agent can run with no configured roots and still serve drives.
-- Removable drives are served automatically while mounted. Plugging a drive in makes it available, and unplugging it removes it, with no restart. A removable drive is `rw` unless the kernel mounted it read-only. Internal disks are not served. In the app, set the storage's root path to the drive's mount path, for example `/media/user/USB`.
+- Removable drives are served automatically while mounted. Plugging a drive in makes it available, and unplugging it removes it, with no restart. A removable drive is `rw` unless the kernel mounted it read-only. The system root `/` is always served as `rw`. Other internal disks are not served. In the app, set the storage's root path to `/` for the system disk, or to the drive's mount path, for example `/media/user/USB`.
+- Configured roots are checked on every request. A root that is missing, or that sits under `/media`, `/run/media`, or `/Volumes` while not mounted, is reported as not available and served again when it appears. The agent does not fail to start because of it. `GET /v1/drives` lists only the roots the agent serves.
 - Unknown keys are rejected, so typos fail at load time.
 - The installer writes the config readable by root only, since it holds the token.
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/marcio-af-oliveira/mfilemanager/agent/internal/config"
 	"github.com/marcio-af-oliveira/mfilemanager/agent/internal/discovery"
+	"github.com/marcio-af-oliveira/mfilemanager/agent/internal/fsops"
 	"github.com/marcio-af-oliveira/mfilemanager/agent/internal/server"
 )
 
@@ -85,12 +86,17 @@ func runDoctor(args []string) int {
 	}
 	r.ok("config %s loaded with %d root(s)", *configPath, len(roots))
 
-	for _, root := range roots {
+	for _, spec := range roots {
+		root, err := fsops.NewRoot(spec.Name, spec.Mode)
+		if err != nil {
+			r.warn("root %s is not available now (unplugged or not mounted); it is served when it appears: %v", spec.Name, err)
+			continue
+		}
 		if _, err := os.ReadDir(root.Path); err != nil {
 			r.fail("root %s is not readable: %v", root.Path, err)
 			continue
 		}
-		if root.Mode == "rw" {
+		if root.Mode == fsops.ModeRW {
 			if err := probeWritable(root.Path); err != nil {
 				r.fail("root %s (rw) is not writable: %v", root.Path, err)
 				continue
@@ -158,6 +164,11 @@ func runServe(args []string) int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
+	for _, spec := range cfg.Roots {
+		if _, err := fsops.NewRoot(spec.Name, spec.Mode); err != nil {
+			fmt.Fprintf(os.Stderr, "warn: root %s is not available now; it is served when it appears\n", spec.Name)
+		}
+	}
 
 	scheme := "https"
 	if cfg.TLSCert == "" {
@@ -180,7 +191,7 @@ func runServe(args []string) int {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	fmt.Printf("fm-agent %s serving %d root(s) on %s://%s\n", version, len(cfg.Roots), scheme, cfg.Listen)
+	fmt.Printf("fm-agent %s serving %d configured root(s) and removable drives on %s://%s\n", version, len(cfg.Roots), scheme, cfg.Listen)
 	var serveErr error
 	if cfg.TLSCert != "" {
 		serveErr = srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
