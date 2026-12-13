@@ -2,6 +2,8 @@
 
 Unified multi-storage file manager and virtual file system web application inspired by OpenList.
 
+Repository: https://github.com/marcio-af-oliveira/MFileManager
+
 ## Architecture Overview
 
 ```
@@ -99,6 +101,16 @@ npm run dev -w @mfm/frontend
 docker compose up -d
 ```
 
+Default image in compose:
+
+- `ghcr.io/marcio-af-oliveira/mfilemanager:0.0.1`
+
+Optional override:
+
+```bash
+MFM_IMAGE=ghcr.io/marcio-af-oliveira/mfilemanager:latest docker compose up -d
+```
+
 See `docker-compose.yml` and `.github/workflows/release-container.yml`.
 
 ## Container Release From Tags (Starting at 0.0.1)
@@ -114,6 +126,6 @@ git push origin v0.0.1
 
 The workflow builds and publishes multi-arch images for `linux/amd64` and `linux/arm64` to:
 
-- `ghcr.io/<owner>/<repo>:0.0.1`
-- `ghcr.io/<owner>/<repo>:0.0`
-- `ghcr.io/<owner>/<repo>:latest`
+- `ghcr.io/marcio-af-oliveira/mfilemanager:0.0.1`
+- `ghcr.io/marcio-af-oliveira/mfilemanager:0.0`
+- `ghcr.io/marcio-af-oliveira/mfilemanager:latest`

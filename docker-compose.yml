@@ -2,7 +2,7 @@ version: "3.9"
 
 services:
   mfilemanager:
-    image: ${MFM_IMAGE:-ghcr.io/owner/mfilemanager:0.0.1}
+    image: ${MFM_IMAGE:-ghcr.io/marcio-af-oliveira/mfilemanager:0.0.1}
     container_name: mfilemanager
     restart: unless-stopped
     environment:
