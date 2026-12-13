@@ -99,7 +99,7 @@ npm run dev -w @mfm/frontend
 
 `fm-agent` is a Go binary that runs on each host whose files the app manages. It exposes configured directories and discovers mounted drives. The agent runs as root so it can read and write every configured root.
 
-Status: the agent currently supports `version`, `doctor`, and `drives`. The network service and pairing are not implemented yet, so this section covers building, configuring, and verifying the binary only.
+Status: `fm-agent serve` provides the HTTP API that the app's Agent storage uses. Pairing is not implemented yet, so enter the host, port, and token in the app's Agent form.
 
 ### Build
 
@@ -122,7 +122,7 @@ Binaries are built with `CGO_ENABLED=0`, so they have no C library dependencies.
 
 ### Install from a release (Linux or macOS)
 
-Each release publishes the agent binaries, `SHA256SUMS`, and `install-agent.sh`. The installer detects the OS and architecture, verifies the checksum, installs `fm-agent` to `/usr/local/bin`, and creates a template config if none exists:
+Each release publishes the agent binaries, `SHA256SUMS`, and `install-agent.sh`. The installer detects the OS and architecture, verifies the checksum, installs `fm-agent` to `/usr/local/bin`, creates a config with a generated token if none exists, and starts `fm-agent` as a service. It prints the port and token to enter in the app's Agent form:
 
 ```bash
 curl -fsSL https://github.com/marcio-af-oliveira/MFileManager/releases/latest/download/install-agent.sh | sudo sh
@@ -134,7 +134,11 @@ To pin a version, set `FM_AGENT_VERSION` to the release tag:
 curl -fsSL https://github.com/marcio-af-oliveira/MFileManager/releases/download/0.0.2/install-agent.sh | sudo FM_AGENT_VERSION=0.0.2 sh
 ```
 
-Other installer settings: `FM_AGENT_BIN_DIR` (install directory), `FM_AGENT_CONFIG` (config path). An existing config is never overwritten. Windows has no installer script; download `fm-agent-windows-amd64.exe` from the release manually.
+Other installer settings: `FM_AGENT_BIN_DIR` (install directory), `FM_AGENT_CONFIG` (config path), `FM_AGENT_SERVICE_DIR` (directory for the service unit or launchd plist). An existing config is never overwritten.
+
+The service starts at boot and restarts if it stops. On Linux it is the systemd unit `fm-agent`; on macOS it is the launchd daemon `dev.mfilemanager.fm-agent`. Re-running the installer upgrades the binary and restarts the service. If an existing config has no token, the service is installed but not started until a token is set.
+
+Windows has no installer script; download `fm-agent-windows-amd64.exe` from the release manually.
 
 ### Install from source (Linux example)
 
@@ -171,7 +175,9 @@ roots:
 - `listen` is the address the agent serves on. The default is `:7070`.
 - `tls` is optional. Set `tls.cert` and `tls.key` to PEM file paths to serve HTTPS. Both are required when `tls` is set.
 - `path` must be an absolute path to an existing directory. Symlinks are resolved when the root is loaded.
-- `mode` is `rw` (read and write) or `ro` (read only).
+- `mode` is `rw` (read and write, the default) or `ro` (read only).
+- `roots` is optional. The agent can run with no configured roots and still serve drives.
+- Removable drives are served automatically while mounted. Plugging a drive in makes it available, and unplugging it removes it, with no restart. A removable drive is `rw` unless the kernel mounted it read-only. Internal disks are not served. In the app, set the storage's root path to the drive's mount path, for example `/media/user/USB`.
 - Unknown keys are rejected, so typos fail at load time.
 - The installer writes the config readable by root only, since it holds the token.
 
@@ -192,6 +198,14 @@ fm-agent drives
 ```
 
 Discovery reports real filesystems only. Pseudo filesystems such as `proc`, `sysfs`, and `overlay` are excluded. Drives under `/media`, `/run/media`, or `/Volumes`, and devices the kernel marks as removable, are flagged `removable`.
+
+To check the service:
+
+```bash
+sudo systemctl status fm-agent                          # Linux
+sudo journalctl -u fm-agent -f                          # Linux logs
+sudo launchctl print system/dev.mfilemanager.fm-agent   # macOS
+```
 
 ## Docker Compose
 

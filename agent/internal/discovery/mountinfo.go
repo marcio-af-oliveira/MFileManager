@@ -166,15 +166,20 @@ func octalByte(s string) byte {
 	return v
 }
 
-// Discover reads the host mount table. It returns an error on systems without /proc/self/mountinfo.
-func Discover() ([]Drive, error) {
+// Mounts reads the host mount table without querying usage, so it is cheap enough to call per request.
+// It returns an error on systems without /proc/self/mountinfo.
+func Mounts() ([]Drive, error) {
 	file, err := os.Open(mountInfoPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", mountInfoPath, err)
 	}
 	defer file.Close()
+	return ParseMountInfo(file)
+}
 
-	drives, err := ParseMountInfo(file)
+// Discover reads the host mount table and adds usage for each drive.
+func Discover() ([]Drive, error) {
+	drives, err := Mounts()
 	if err != nil {
 		return nil, err
 	}

@@ -28,21 +28,24 @@ const (
 )
 
 type server struct {
-	roots     []fsops.Root
-	tokenHash [sha256.Size]byte
-	version   string
+	roots      []fsops.Root
+	readMounts func() ([]discovery.Drive, error)
+	tokenHash  [sha256.Size]byte
+	version    string
 }
 
-// New returns the API handler for the given roots. The token must be at least MinTokenLength characters.
+// New returns the API handler for the given configured roots. The token must be at least MinTokenLength characters.
+// Mounted removable drives are served too, so the agent can run with no configured roots.
 func New(roots []fsops.Root, token, version string) (http.Handler, error) {
+	return newServer(roots, discovery.Mounts, token, version)
+}
+
+func newServer(roots []fsops.Root, readMounts func() ([]discovery.Drive, error), token, version string) (http.Handler, error) {
 	if len(token) < MinTokenLength {
 		return nil, fmt.Errorf("token must be at least %d characters; generate one with: openssl rand -hex 32", MinTokenLength)
 	}
-	if len(roots) == 0 {
-		return nil, errors.New("no roots configured")
-	}
 
-	s := &server{roots: roots, tokenHash: sha256.Sum256([]byte(token)), version: version}
+	s := &server{roots: roots, readMounts: readMounts, tokenHash: sha256.Sum256([]byte(token)), version: version}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /v1/drives", s.drives)
@@ -121,8 +124,9 @@ func (s *server) rootFor(r *http.Request) (fsops.Root, error) {
 		return fsops.Root{}, badRequest("INVALID_REQUEST", "root is required")
 	}
 	name := filepath.Clean(raw)
-	names := make([]string, 0, len(s.roots))
-	for _, root := range s.roots {
+	roots := s.allRoots()
+	names := make([]string, 0, len(roots))
+	for _, root := range roots {
 		if root.Name == name {
 			return root, nil
 		}
@@ -133,6 +137,38 @@ func (s *server) rootFor(r *http.Request) (fsops.Root, error) {
 		code:    "ROOT_NOT_FOUND",
 		message: fmt.Sprintf("agent has no root %s; configured roots: %s", name, strings.Join(names, ", ")),
 	}
+}
+
+// allRoots returns the configured roots followed by each mounted removable drive. Mounts are read on every
+// request, so a drive that is plugged in or removed is picked up without restarting the agent.
+// Removable drives are rw unless the kernel mounted them read-only.
+func (s *server) allRoots() []fsops.Root {
+	roots := make([]fsops.Root, 0, len(s.roots))
+	roots = append(roots, s.roots...)
+
+	mounts, err := s.readMounts()
+	if err != nil {
+		return roots
+	}
+	configured := make(map[string]bool, len(s.roots))
+	for _, root := range s.roots {
+		configured[root.Name] = true
+	}
+	for _, drive := range mounts {
+		if !drive.Removable || configured[drive.MountPoint] {
+			continue
+		}
+		mode := fsops.ModeRW
+		if drive.ReadOnly {
+			mode = fsops.ModeRO
+		}
+		root, err := fsops.NewRoot(drive.MountPoint, mode)
+		if err != nil {
+			continue // unplugged between reading the mount table and opening it
+		}
+		roots = append(roots, root)
+	}
+	return roots
 }
 
 // virtualPath returns the `path` query parameter, defaulting to the root itself.

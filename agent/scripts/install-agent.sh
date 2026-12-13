@@ -9,6 +9,8 @@
 #   FM_AGENT_BASE_URL  directory holding the binaries and SHA256SUMS; overrides repo and version
 #   FM_AGENT_BIN_DIR   install directory (default: /usr/local/bin)
 #   FM_AGENT_CONFIG    config file path (default: per OS, see below)
+#   FM_AGENT_SERVICE_DIR  directory for the service unit or launchd plist
+#                         (default: /etc/systemd/system on Linux, /Library/LaunchDaemons on macOS)
 set -eu
 
 REPO="${FM_AGENT_REPO:-marcio-af-oliveira/MFileManager}"
@@ -116,7 +118,7 @@ token: $token
 # listen is the address the agent serves on.
 # listen: ":7070"
 # path must be an absolute path to an existing directory.
-# mode is rw (read and write) or ro (read only).
+# mode is rw (read and write, the default) or ro (read only).
 roots:
   # - path: /mnt/data
   #   mode: rw
@@ -125,13 +127,101 @@ EOF
 	echo "created $CONFIG with a generated token"
 fi
 
+TOKEN=$(sed -n 's/^token:[[:space:]]*//p' "$CONFIG" | head -n 1 | tr -d "\"' \r")
+LISTEN=$(sed -n 's/^listen:[[:space:]]*//p' "$CONFIG" | head -n 1 | tr -d "\"' \r")
+PORT=${LISTEN##*:}
+[ -n "$PORT" ] || PORT=7070
+
+if [ -n "$TOKEN" ]; then
+	echo
+	echo "connection details for the app's Agent form:"
+	echo "  port:  $PORT"
+	echo "  token: $TOKEN"
+fi
+
+# Run the agent as a service: it starts at boot and restarts if it stops.
+case "$OS" in
+linux)
+	SERVICE_DIR="${FM_AGENT_SERVICE_DIR:-/etc/systemd/system}"
+	if command -v systemctl >/dev/null 2>&1 && [ -d "$SERVICE_DIR" ]; then
+		cat >"$SERVICE_DIR/fm-agent.service" <<EOF
+[Unit]
+Description=MFileManager agent
+After=network-online.target local-fs.target
+Wants=network-online.target
+
+[Service]
+ExecStart="$BIN_DIR/fm-agent" serve --config "$CONFIG"
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+		if systemctl daemon-reload && systemctl enable fm-agent; then
+			if [ -n "$TOKEN" ]; then
+				if systemctl restart fm-agent; then
+					echo "service fm-agent enabled and running"
+				else
+					echo "warning: service fm-agent did not start; see: journalctl -u fm-agent"
+				fi
+			else
+				echo "service fm-agent enabled; it starts once a token is set in $CONFIG"
+			fi
+		else
+			echo "warning: could not enable the fm-agent service"
+		fi
+	else
+		echo "warning: systemd not found; run: $BIN_DIR/fm-agent serve --config \"$CONFIG\" under your init system"
+	fi
+	;;
+darwin)
+	SERVICE_DIR="${FM_AGENT_SERVICE_DIR:-/Library/LaunchDaemons}"
+	PLIST="$SERVICE_DIR/dev.mfilemanager.fm-agent.plist"
+	if command -v launchctl >/dev/null 2>&1 && [ -d "$SERVICE_DIR" ]; then
+		cat >"$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>Label</key>
+<string>dev.mfilemanager.fm-agent</string>
+<key>ProgramArguments</key>
+<array>
+<string>$BIN_DIR/fm-agent</string>
+<string>serve</string>
+<string>--config</string>
+<string>$CONFIG</string>
+</array>
+<key>RunAtLoad</key>
+<true/>
+<key>KeepAlive</key>
+<true/>
+</dict>
+</plist>
+EOF
+		launchctl bootout system "$PLIST" >/dev/null 2>&1 || true
+		if [ -n "$TOKEN" ]; then
+			if launchctl bootstrap system "$PLIST"; then
+				echo "service dev.mfilemanager.fm-agent loaded and running"
+			else
+				echo "warning: service dev.mfilemanager.fm-agent did not load"
+			fi
+		else
+			echo "service dev.mfilemanager.fm-agent installed; it starts once a token is set in $CONFIG"
+		fi
+	else
+		echo "warning: launchctl not found; run: $BIN_DIR/fm-agent serve --config \"$CONFIG\" under your init system"
+	fi
+	;;
+esac
+
 cat <<EOF
 
 next steps:
-  1. edit $CONFIG and add at least one root
+  1. optional: add a root to $CONFIG; mounted removable drives are served automatically, as rw
   2. run: $BIN_DIR/fm-agent doctor --config "$CONFIG"
-  3. enter the token from $CONFIG in the app's Agent form
+  3. enter the port and token above in the app's Agent form
 
-fm-agent must run as root so it can read and write every configured root.
-The background service and app pairing are not available yet.
+The service runs as root so it can read and write every configured root and drive.
 EOF

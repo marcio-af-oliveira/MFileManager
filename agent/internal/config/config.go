@@ -68,9 +68,6 @@ func Load(path string) (Config, error) {
 	if err := decoder.Decode(&parsed); err != nil {
 		return Config{}, fmt.Errorf("parsing %s: %w", path, err)
 	}
-	if len(parsed.Roots) == 0 {
-		return Config{}, errors.New("no roots configured")
-	}
 
 	cfg := Config{Listen: parsed.Listen, Token: parsed.Token}
 	if cfg.Listen == "" {
@@ -86,7 +83,11 @@ func Load(path string) (Config, error) {
 
 	cfg.Roots = make([]fsops.Root, 0, len(parsed.Roots))
 	for _, entry := range parsed.Roots {
-		root, err := fsops.NewRoot(entry.Path, fsops.Mode(entry.Mode))
+		mode := fsops.Mode(entry.Mode)
+		if entry.Mode == "" {
+			mode = fsops.ModeRW
+		}
+		root, err := fsops.NewRoot(entry.Path, mode)
 		if err != nil {
 			return Config{}, err
 		}
