@@ -8,7 +8,7 @@ const resolveCookieSecure = (): boolean => {
   if (process.env.COOKIE_SECURE !== undefined) {
     return process.env.COOKIE_SECURE === "true";
   }
-  return process.env.NODE_ENV === "production";
+  return false;
 };
 
 export const registerAuthRoutes = (app: FastifyInstance, ctx: AppContext): void => {
