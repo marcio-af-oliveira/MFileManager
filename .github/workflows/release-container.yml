@@ -35,7 +35,6 @@ jobs:
         run: |
           RAW_TAG=${GITHUB_REF_NAME#v}
           echo "version=$RAW_TAG" >> $GITHUB_OUTPUT
-          echo "minor=${RAW_TAG%.*}" >> $GITHUB_OUTPUT
 
       - name: Docker metadata
         id: meta
@@ -44,7 +43,6 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=${{ steps.version.outputs.version }}
-            type=raw,value=${{ steps.version.outputs.minor }}
             type=raw,value=latest
 
       - name: Build and push (amd64 + arm64)

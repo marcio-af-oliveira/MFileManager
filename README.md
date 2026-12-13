@@ -103,7 +103,7 @@ docker compose up -d
 
 Default image in compose:
 
-- `ghcr.io/marcio-af-oliveira/mfilemanager:0.0.1`
+- `ghcr.io/marcio-af-oliveira/mfilemanager:0.0.2`
 
 Optional override:
 
@@ -113,19 +113,18 @@ MFM_IMAGE=ghcr.io/marcio-af-oliveira/mfilemanager:latest docker compose up -d
 
 See `docker-compose.yml` and `.github/workflows/release-container.yml`.
 
-## Container Release From Tags (Starting at 0.0.1)
+## Container Release From Tags (Starting at 0.0.2)
 
-Release workflow triggers on semver tags such as `0.0.1` and `v0.0.1`.
+Release workflow triggers on semver tags such as `0.0.2` and `v0.0.2`.
 
 Initial release example:
 
 ```bash
-git tag v0.0.1
-git push origin v0.0.1
+git tag v0.0.2
+git push origin v0.0.2
 ```
 
 The workflow builds and publishes multi-arch images for `linux/amd64` and `linux/arm64` to:
 
-- `ghcr.io/marcio-af-oliveira/mfilemanager:0.0.1`
-- `ghcr.io/marcio-af-oliveira/mfilemanager:0.0`
+- `ghcr.io/marcio-af-oliveira/mfilemanager:0.0.2`
 - `ghcr.io/marcio-af-oliveira/mfilemanager:latest`
