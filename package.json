@@ -1,0 +1,15 @@
+{
+  "name": "mfilemanager",
+  "private": true,
+  "version": "0.0.1",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @mfm/shared && npm run build -w @mfm/backend && npm run build -w @mfm/frontend",
+    "dev": "npm run dev -w @mfm/backend",
+    "dev:frontend": "npm run dev -w @mfm/frontend",
+    "lint": "npm run lint -w @mfm/backend && npm run lint -w @mfm/frontend"
+  }
+}

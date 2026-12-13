@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color: #1c1a17;
+  background: radial-gradient(circle at 15% 15%, #ffe1b9, transparent 30%),
+    radial-gradient(circle at 90% 10%, #b8e4ff, transparent 35%),
+    linear-gradient(160deg, #f8efe2 0%, #efe5d8 100%);
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+  font-family: "IBM Plex Sans", "Segoe UI", Tahoma, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d3bfa4;
+  border-radius: 999px;
+}
