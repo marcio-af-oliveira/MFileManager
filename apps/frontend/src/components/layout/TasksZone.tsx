@@ -36,7 +36,7 @@ export const TasksZone = ({ open, tasks, onClose, onCancel, onRetry, onClearComp
               <span className="rounded bg-[#ead9c2] px-2 py-0.5 text-xs">{task.status}</span>
             </div>
             <p className="mb-1 text-xs text-muted">
-              {task.sourcePath ?? "-"} -> {task.destinationPath ?? "-"}
+              {task.sourcePath ?? "-"}{" -> "}{task.destinationPath ?? "-"}
             </p>
             <div className="mb-1 h-2 rounded-full bg-[#dec7a8]">
               <div
