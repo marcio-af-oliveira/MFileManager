@@ -37,7 +37,8 @@ const start = async (): Promise<void> => {
     });
   }
 
-  const ctx = new AppContext(join(dataDir, "state.json"), dbFilePath, dataDir);
+  const storagesConfigPath = process.env.STORAGES_CONFIG_FILE ?? join(dataDir, "storages.json");
+  const ctx = new AppContext(join(dataDir, "state.json"), dbFilePath, dataDir, storagesConfigPath);
   await ctx.init();
 
   app.addHook("onRequest", async (request, reply) => {

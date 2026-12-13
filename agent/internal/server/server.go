@@ -1,0 +1,360 @@
+// Package server exposes the configured roots over an authenticated HTTP API for the app's agent driver.
+// Every route requires `Authorization: Bearer <token>`. Paths are virtual and resolved by package fsops.
+package server
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/marcio-af-oliveira/mfilemanager/agent/internal/discovery"
+	"github.com/marcio-af-oliveira/mfilemanager/agent/internal/fsops"
+)
+
+// MinTokenLength is the shortest accepted bearer token.
+const MinTokenLength = 32
+
+const (
+	maxJSONBody        = 64 << 10
+	defaultSearchLimit = 100
+	maxSearchLimit     = 1000
+)
+
+type server struct {
+	roots     []fsops.Root
+	tokenHash [sha256.Size]byte
+	version   string
+}
+
+// New returns the API handler for the given roots. The token must be at least MinTokenLength characters.
+func New(roots []fsops.Root, token, version string) (http.Handler, error) {
+	if len(token) < MinTokenLength {
+		return nil, fmt.Errorf("token must be at least %d characters; generate one with: openssl rand -hex 32", MinTokenLength)
+	}
+	if len(roots) == 0 {
+		return nil, errors.New("no roots configured")
+	}
+
+	s := &server{roots: roots, tokenHash: sha256.Sum256([]byte(token)), version: version}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/health", s.health)
+	mux.HandleFunc("GET /v1/drives", s.drives)
+	mux.HandleFunc("GET /v1/fs/list", s.list)
+	mux.HandleFunc("GET /v1/fs/read", s.read)
+	mux.HandleFunc("PUT /v1/fs/write", s.write)
+	mux.HandleFunc("POST /v1/fs/mkdir", s.mkdir)
+	mux.HandleFunc("DELETE /v1/fs/remove", s.remove)
+	mux.HandleFunc("POST /v1/fs/copy", s.copy)
+	mux.HandleFunc("POST /v1/fs/move", s.move)
+	mux.HandleFunc("GET /v1/fs/size", s.size)
+	mux.HandleFunc("GET /v1/fs/search", s.search)
+	mux.HandleFunc("GET /v1/fs/usage", s.usage)
+	return s.authenticate(mux), nil
+}
+
+func (s *server) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		sum := sha256.Sum256([]byte(token))
+		if !ok || subtle.ConstantTimeCompare(sum[:], s.tokenHash[:]) != 1 {
+			writeError(w, &apiError{status: http.StatusUnauthorized, code: "AUTH_FAILED", message: "missing or invalid bearer token"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type apiError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *apiError) Error() string { return e.message }
+
+func badRequest(code, message string) error {
+	return &apiError{status: http.StatusBadRequest, code: code, message: message}
+}
+
+func toAPIError(err error) *apiError {
+	var api *apiError
+	switch {
+	case errors.As(err, &api):
+		return api
+	case errors.Is(err, fsops.ErrOutsideRoot), errors.Is(err, fsops.ErrRootItself):
+		return &apiError{status: http.StatusBadRequest, code: "INVALID_PATH", message: err.Error()}
+	case errors.Is(err, fsops.ErrPermissionDenied), errors.Is(err, fs.ErrPermission):
+		return &apiError{status: http.StatusForbidden, code: "PERMISSION_DENIED", message: err.Error()}
+	case errors.Is(err, fsops.ErrIsDirectory):
+		return &apiError{status: http.StatusBadRequest, code: "IS_DIRECTORY", message: err.Error()}
+	case errors.Is(err, fs.ErrNotExist):
+		return &apiError{status: http.StatusNotFound, code: "PATH_NOT_FOUND", message: err.Error()}
+	case errors.Is(err, fs.ErrExist):
+		return &apiError{status: http.StatusConflict, code: "ALREADY_EXISTS", message: err.Error()}
+	default:
+		return &apiError{status: http.StatusInternalServerError, code: "INTERNAL", message: err.Error()}
+	}
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	api := toAPIError(err)
+	writeJSON(w, api.status, map[string]string{"code": api.code, "message": api.message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+// rootFor selects the configured root named by the `root` query parameter.
+func (s *server) rootFor(r *http.Request) (fsops.Root, error) {
+	raw := r.URL.Query().Get("root")
+	if raw == "" {
+		return fsops.Root{}, badRequest("INVALID_REQUEST", "root is required")
+	}
+	name := filepath.Clean(raw)
+	names := make([]string, 0, len(s.roots))
+	for _, root := range s.roots {
+		if root.Name == name {
+			return root, nil
+		}
+		names = append(names, root.Name)
+	}
+	return fsops.Root{}, &apiError{
+		status:  http.StatusNotFound,
+		code:    "ROOT_NOT_FOUND",
+		message: fmt.Sprintf("agent has no root %s; configured roots: %s", name, strings.Join(names, ", ")),
+	}
+}
+
+// virtualPath returns the `path` query parameter, defaulting to the root itself.
+func virtualPath(r *http.Request) string {
+	if p := r.URL.Query().Get("path"); p != "" {
+		return p
+	}
+	return "/"
+}
+
+func (s *server) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.version})
+}
+
+func (s *server) drives(w http.ResponseWriter, _ *http.Request) {
+	drives, err := discovery.Discover()
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if drives == nil {
+		drives = []discovery.Drive{}
+	}
+	writeJSON(w, http.StatusOK, drives)
+}
+
+func (s *server) list(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	entries, err := root.List(virtualPath(r))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, entries)
+}
+
+// read streams a file. http.ServeContent provides Range and conditional request support.
+func (s *server) read(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	file, err := root.Open(virtualPath(r))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if info.IsDir() {
+		writeError(w, fsops.ErrIsDirectory)
+		return
+	}
+	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
+}
+
+func (s *server) write(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := root.WriteAtomic(virtualPath(r), r.Body); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) mkdir(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := root.Mkdir(virtualPath(r)); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) remove(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := root.Remove(virtualPath(r)); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type transferRequest struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+func decodeTransfer(w http.ResponseWriter, r *http.Request) (transferRequest, error) {
+	var req transferRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		return req, badRequest("INVALID_REQUEST", "body must be JSON with from and to")
+	}
+	return req, nil
+}
+
+func (s *server) copy(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	req, err := decodeTransfer(w, r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := root.Copy(req.From, req.To); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) move(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	req, err := decodeTransfer(w, r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := root.Rename(req.From, req.To); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) size(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	total, err := root.Size(virtualPath(r))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"sizeBytes": total})
+}
+
+func (s *server) search(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	query := r.URL.Query()
+	needle := strings.TrimSpace(query.Get("q"))
+	if needle == "" {
+		writeError(w, badRequest("INVALID_REQUEST", "q is required"))
+		return
+	}
+	kind := query.Get("type")
+	if kind == "" {
+		kind = "all"
+	}
+	if kind != "all" && kind != "files" && kind != "folders" {
+		writeError(w, badRequest("INVALID_REQUEST", "type must be all, files or folders"))
+		return
+	}
+	limit := defaultSearchLimit
+	if raw := query.Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 {
+			writeError(w, badRequest("INVALID_REQUEST", "limit must be a positive integer"))
+			return
+		}
+		limit = min(parsed, maxSearchLimit)
+	}
+	entries, err := root.Search(virtualPath(r), needle, kind, limit)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, entries)
+}
+
+func (s *server) usage(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	total, _, free, err := discovery.Usage(root.Path)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]uint64{
+		"totalBytes": total,
+		"usedBytes":  total - free,
+		"freeBytes":  free,
+	})
+}

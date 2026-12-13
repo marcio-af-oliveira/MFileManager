@@ -7,25 +7,31 @@ import { ContextMenu } from "../ui/ContextMenu";
 interface ExplorerTableProps {
   entries: FileSystemEntry[];
   loading: boolean;
+  error?: string | null;
   selectedPaths: string[];
   activeActionsCount: number;
   actionsBusy: boolean;
+  onRetry: () => void;
   onOpen: (entry: FileSystemEntry) => void;
   onSelect: (entry: FileSystemEntry, multi: boolean) => void;
   onPinFolder: (entry: FileSystemEntry) => void;
   onDelete: (entry: FileSystemEntry) => void;
+  unavailableSizeKeys: Set<string>;
 }
 
 export const ExplorerTable = ({
   entries,
   loading,
+  error,
   selectedPaths,
   activeActionsCount,
   actionsBusy,
+  onRetry,
   onOpen,
   onSelect,
   onPinFolder,
-  onDelete
+  onDelete,
+  unavailableSizeKeys
 }: ExplorerTableProps): JSX.Element => {
   const [contextAnchor, setContextAnchor] = useState<{ x: number; y: number } | null>(null);
   const [contextEntry, setContextEntry] = useState<FileSystemEntry | null>(null);
@@ -69,15 +75,15 @@ export const ExplorerTable = ({
         setContextEntry(null);
       }}
     >
-      <div className="ui-panel ui-border overflow-auto rounded-2xl border">
-        <table className="w-full text-sm">
+      <div className="ui-panel ui-border min-h-0 flex-1 overflow-auto overscroll-contain rounded-2xl border">
+        <table className="min-w-[760px] w-full text-sm">
           <thead className="ui-surface ui-muted text-left text-xs uppercase">
             <tr>
-              <th className="px-3 py-2">Name</th>
-              <th className="px-3 py-2">Type</th>
-              <th className="px-3 py-2">Size</th>
-              <th className="px-3 py-2">Modified</th>
-              <th className="px-3 py-2">
+              <th className="px-2 py-2 md:px-3">Name</th>
+              <th className="px-2 py-2 md:px-3">Type</th>
+              <th className="px-2 py-2 md:px-3">Size</th>
+              <th className="px-2 py-2 md:px-3">Modified</th>
+              <th className="px-2 py-2 md:px-3">
                 <span className="inline-flex items-center gap-1">
                   Actions
                   {selectedPaths.length > 0 ? (
@@ -103,10 +109,23 @@ export const ExplorerTable = ({
               </tr>
             ) : null}
 
-            {!loading && entries.length === 0 ? (
+            {!loading && error ? (
+              <tr>
+                <td className="px-3 py-4" colSpan={5}>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm text-rose-500">{error}</span>
+                    <button className="ui-border rounded border px-2 py-1 text-xs" onClick={onRetry}>
+                      Retry
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ) : null}
+
+            {!loading && !error && entries.length === 0 ? (
               <tr>
                 <td className="ui-muted px-3 py-4" colSpan={5}>
-                  Empty folder
+                  This folder is empty
                 </td>
               </tr>
             ) : null}
@@ -124,7 +143,7 @@ export const ExplorerTable = ({
                       setContextAnchor({ x: event.clientX, y: event.clientY });
                     }}
                   >
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-2 md:px-3">
                       <div className="flex items-center gap-2">
                         <input
                           type="checkbox"
@@ -142,10 +161,16 @@ export const ExplorerTable = ({
                         </button>
                       </div>
                     </td>
-                    <td className="px-3 py-2">{entry.type}</td>
-                    <td className="px-3 py-2">{entry.sizeBytes === null ? "Calculating..." : formatBytes(entry.sizeBytes)}</td>
-                    <td className="px-3 py-2">{entry.modifiedAt ? new Date(entry.modifiedAt).toLocaleString() : "-"}</td>
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-2 md:px-3">{entry.type}</td>
+                    <td className="px-2 py-2 md:px-3">
+                      {entry.sizeBytes !== null
+                        ? formatBytes(entry.sizeBytes)
+                        : unavailableSizeKeys.has(`${entry.storageId}:${entry.path}`)
+                          ? "-"
+                          : "Calculating..."}
+                    </td>
+                    <td className="px-2 py-2 md:px-3">{entry.modifiedAt ? new Date(entry.modifiedAt).toLocaleString() : "-"}</td>
+                    <td className="px-2 py-2 md:px-3">
                       <div className="flex gap-2">
                         {entry.type === "folder" ? (
                           <button

@@ -69,6 +69,8 @@ interface PersistedWorkspaceState {
 
 const WORKSPACE_STATE_KEY = "mfm_workspace_state_v1";
 
+const folderSizeKey = (storageId: string, path: string): string => `${storageId}:${path}`;
+
 const createTab = (storageId: string): TabState => ({
   id: nanoid(),
   title: "New Tab",
@@ -95,9 +97,10 @@ export const App = (): JSX.Element => {
   const [activeTabId, setActiveTabId] = useState<string>("");
   const [entries, setEntries] = useState<FileSystemEntry[]>([]);
   const [loadingEntries, setLoadingEntries] = useState(false);
+  const [entriesError, setEntriesError] = useState<string | null>(null);
+  const [unavailableSizes, setUnavailableSizes] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState("");
   const [searchScope, setSearchScope] = useState("all");
-  const [searchType, setSearchType] = useState<"all" | "files" | "folders">("all");
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [tasksOpen, setTasksOpen] = useState(
@@ -189,24 +192,53 @@ export const App = (): JSX.Element => {
     const dark = mode === "dark" || (mode === "system" && prefersDark);
     document.documentElement.classList.toggle("dark", dark);
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#111827" : "#f7ecdd");
     localStorage.setItem("mfm_theme_mode", mode);
   }, []);
 
+  const applyFolderSize = useCallback((storageId: string, path: string, sizeBytes: number) => {
+    setEntries((current) =>
+      current.map((entry) =>
+        entry.type === "folder" && entry.storageId === storageId && entry.path === path ? { ...entry, sizeBytes } : entry
+      )
+    );
+  }, []);
+
+  const markFolderSizeUnavailable = useCallback((storageId: string, path: string) => {
+    setUnavailableSizes((current) => new Set(current).add(folderSizeKey(storageId, path)));
+  }, []);
+
+  const activeStorageId = activeTab?.storageId ?? null;
+  const activePath = activeTab?.currentPath ?? null;
+
   const loadEntries = useCallback(async () => {
-    if (!activeTab) return;
+    if (activeStorageId === null || activePath === null) return;
     setLoadingEntries(true);
+    setEntriesError(null);
     try {
-      const data = await listEntries(activeTab.storageId, activeTab.currentPath);
+      const data = await listEntries(activeStorageId, activePath);
       setEntries(data);
 
       const foldersToResolve = data.filter((entry) => entry.type === "folder" && entry.sizeBytes === null);
       for (const folder of foldersToResolve) {
-        void requestFolderSize(folder.storageId, folder.path);
+        requestFolderSize(folder.storageId, folder.path)
+          .then((result) => {
+            if (result.sizeBytes !== null) {
+              applyFolderSize(folder.storageId, folder.path, result.sizeBytes);
+            } else if (result.unavailable) {
+              markFolderSizeUnavailable(folder.storageId, folder.path);
+            }
+          })
+          .catch(() => markFolderSizeUnavailable(folder.storageId, folder.path));
       }
+    } catch (error) {
+      setEntries([]);
+      setEntriesError(error instanceof Error ? error.message : "Unable to list files");
     } finally {
       setLoadingEntries(false);
     }
-  }, [activeTab]);
+  }, [activeStorageId, activePath, applyFolderSize, markFolderSizeUnavailable]);
 
   const pushToast = useCallback((message: string, type: ToastItem["type"]) => {
     const id = nanoid();
@@ -370,12 +402,12 @@ export const App = (): JSX.Element => {
     }
 
     const controller = new AbortController();
-    void searchEntries(debouncedSearch, searchScope, searchType, controller.signal).then(setSearchResults).catch(() => {
+    void searchEntries(debouncedSearch, searchScope, controller.signal).then(setSearchResults).catch(() => {
       setSearchResults([]);
     });
 
     return () => controller.abort();
-  }, [debouncedSearch, searchScope, searchType, currentUser]);
+  }, [debouncedSearch, searchScope, currentUser]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -440,12 +472,19 @@ export const App = (): JSX.Element => {
         cloned[index] = task;
         return cloned;
       });
+      if (task.type === "folder-size-scan" && task.storageId && task.sourcePath) {
+        if (task.status === "completed") {
+          applyFolderSize(task.storageId, task.sourcePath, task.progress.totalBytes);
+        } else if (task.status === "failed" || task.status === "cancelled") {
+          markFolderSizeUnavailable(task.storageId, task.sourcePath);
+        }
+      }
     }
   });
 
   if (isAuthLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center" style={{ color: "var(--text-main)" }}>
+      <div className="flex h-[100dvh] items-center justify-center overflow-auto overscroll-contain" style={{ color: "var(--text-main)" }}>
         <p>{t("loading")}</p>
       </div>
     );
@@ -453,7 +492,7 @@ export const App = (): JSX.Element => {
 
   if (!currentUser) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-4" style={{ color: "var(--text-main)" }}>
+      <div className="flex h-[100dvh] items-center justify-center overflow-auto overscroll-contain p-4" style={{ color: "var(--text-main)" }}>
         <form
           className="w-full max-w-md rounded-2xl border p-6 shadow-pop"
           style={{ background: "var(--bg-panel)", borderColor: "var(--border-main)" }}
@@ -504,7 +543,12 @@ export const App = (): JSX.Element => {
   }
 
   const navigate = (storageId: string, path: string): void => {
-    if (!activeTab) return;
+    if (!activeTab) {
+      const tab = { ...createTab(storageId), currentPath: path };
+      setTabs((current) => [...current, tab]);
+      setActiveTabId(tab.id);
+      return;
+    }
     setTabs((current) => current.map((tab) => (tab.id === activeTab.id ? { ...tab, storageId, currentPath: path } : tab)));
   };
 
@@ -519,6 +563,12 @@ export const App = (): JSX.Element => {
   const onCreateTab = (): void => {
     if (!storages[0]) return;
     const tab = createTab(storages[0].id);
+    setTabs((current) => [...current, tab]);
+    setActiveTabId(tab.id);
+  };
+
+  const openInNewTab = (storageId: string, path: string): void => {
+    const tab = { ...createTab(storageId), currentPath: path };
     setTabs((current) => [...current, tab]);
     setActiveTabId(tab.id);
   };
@@ -563,7 +613,7 @@ export const App = (): JSX.Element => {
   };
 
   return (
-    <div className="flex h-screen w-full flex-col" style={{ color: "var(--text-main)" }}>
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden" style={{ color: "var(--text-main)" }}>
       <div className="flex items-center justify-between border-b px-3 py-2" style={{ borderColor: "var(--border-main)", background: "var(--bg-panel)" }}>
         <div className="text-sm" style={{ color: "var(--text-muted)" }}>
           {t("signedInAs")} <strong style={{ color: "var(--text-main)" }}>{currentUser}</strong>
@@ -629,8 +679,6 @@ export const App = (): JSX.Element => {
         setQuery={setSearchQuery}
         searchScope={searchScope}
         setSearchScope={setSearchScope}
-        searchType={searchType}
-        setSearchType={setSearchType}
         storages={storages}
         results={searchResults}
         tasksCount={nonCompletedTasks.length}
@@ -641,11 +689,12 @@ export const App = (): JSX.Element => {
         }}
       />
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <Sidebar
           storages={storages}
           activeStorageId={activeStorage?.id ?? ""}
           onNavigate={navigate}
+          onOpenInNewTab={openInNewTab}
           onAddStorage={() => setShowAddStorageWizard(true)}
           onEditStorage={(storage) => setEditingStorage(storage)}
           onDeleteStorage={(storage) => setDeleteStorageTarget(storage)}
@@ -681,8 +730,8 @@ export const App = (): JSX.Element => {
           }}
         />
 
-        <main className="flex min-w-0 flex-1 flex-col p-3">
-          <div className="ui-panel ui-border mb-3 flex items-center justify-between rounded-xl border p-2 text-sm">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-3">
+          <div className="ui-panel ui-border mb-3 flex flex-col gap-2 rounded-xl border p-2 text-sm md:flex-row md:items-center md:justify-between">
             <div className="min-w-0">
               <strong>{activeStorage?.name ?? "No storage"}</strong>
               <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
@@ -706,7 +755,7 @@ export const App = (): JSX.Element => {
                 })}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {activeActionCount > 0 ? (
                 <span className="inline-flex items-center rounded-full bg-amber-500 px-2 py-1 text-xs font-semibold text-black">
                   #{activeActionCount}
@@ -898,9 +947,14 @@ export const App = (): JSX.Element => {
           <ExplorerTable
             entries={entries}
             loading={loadingEntries}
+            error={entriesError}
             selectedPaths={selectedPaths}
             activeActionsCount={activeActionCount}
             actionsBusy={activeActionCount > 0}
+            unavailableSizeKeys={unavailableSizes}
+            onRetry={() => {
+              void loadEntries();
+            }}
             onOpen={onOpenEntry}
             onSelect={(entry, multi) => {
               if (!activeTab) return;
@@ -1036,8 +1090,11 @@ export const App = (): JSX.Element => {
         onTest={testStorageConfig}
         onSave={async (payload) => {
           await executeAction(async () => {
-            await createStorage(payload);
+            const created = await createStorage(payload);
             await refreshStorages();
+            const tab = createTab(created.id);
+            setTabs((current) => [...current, tab]);
+            setActiveTabId(tab.id);
           }, {
             successMessage: "Storage saved",
             errorMessage: "Failed to save storage"
@@ -1048,11 +1105,19 @@ export const App = (): JSX.Element => {
       <EditStorageDialog
         open={Boolean(editingStorage)}
         storage={editingStorage}
+        drivers={drivers}
         onClose={() => setEditingStorage(null)}
         onSave={async (storageId, patch) => {
           await executeAction(async () => {
             await updateStorage(storageId, patch as Record<string, unknown>);
             await refreshStorages();
+            setTabs((current) =>
+              current.map((tab) =>
+                tab.storageId === storageId
+                  ? { ...tab, currentPath: "/", selectedPaths: [] }
+                  : tab
+              )
+            );
           }, {
             successMessage: "Storage updated",
             errorMessage: "Failed to update storage",

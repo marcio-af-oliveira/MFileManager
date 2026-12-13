@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
-import type { AccentColor, PinnedFolder, StorageConfig } from "@mfm/shared";
+import type { AccentColor, PinnedFolder, StorageConfig, StorageStatus } from "@mfm/shared";
 import type { PersistedState } from "../types.js";
+import { toDriverError } from "../drivers/driver-error.js";
 import { nowIso } from "../utils/format.js";
 import { DriverRegistry } from "./driver-registry.js";
 
@@ -34,20 +35,31 @@ export class StorageService {
     this.state = state;
   }
 
+  setStatus(storage: StorageConfig, status: StorageStatus, statusMessage: string | null): void {
+    storage.status = status;
+    storage.statusMessage = statusMessage;
+    storage.online = status === "working";
+    storage.lastCheckedAt = nowIso();
+  }
+
   async refreshMetrics(): Promise<StorageConfig[]> {
     await Promise.all(
       this.state.storages.map(async (storage) => {
         if (storage.disabled) {
-          storage.online = false;
+          this.setStatus(storage, "disabled", null);
           return;
         }
         const driver = this.drivers.resolve(storage);
         try {
+          // init() performs a real connection and root listing for drivers that implement it.
+          if (driver.init) {
+            await driver.init(storage);
+          }
           storage.usage = await driver.usage(storage);
           storage.externalMounts = await driver.mounts(storage);
-          storage.online = true;
-        } catch {
-          storage.online = false;
+          this.setStatus(storage, "working", null);
+        } catch (error) {
+          this.setStatus(storage, "error", toDriverError(error).message);
         }
       })
     );
@@ -64,12 +76,16 @@ export class StorageService {
       order: input.order ?? this.state.storages.length,
       remark: input.remark,
       disabled: input.disabled ?? false,
-      online: true,
+      online: false,
+      status: "unchecked",
+      statusMessage: null,
+      lastCheckedAt: null,
       rootPath: input.rootPath ?? "/",
       usage: { totalBytes: null, usedBytes: null, freeBytes: null, usedPercent: null },
       externalMounts: [],
       pinnedFolders: [],
-      options: input.options ?? {}
+      options: input.options ?? {},
+      managedBy: input.managedBy
     };
     this.state.storages.push(storage);
     this.normalizeOrder();

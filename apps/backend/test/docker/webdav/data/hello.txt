@@ -1,0 +1,1 @@
+Seeded WebDAV test data for docker-compose.test.yml (served at the WebDAV root).

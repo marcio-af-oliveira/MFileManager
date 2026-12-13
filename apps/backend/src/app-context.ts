@@ -7,10 +7,12 @@ import { DbService } from "./services/database.js";
 import { AuthService } from "./services/auth-service.js";
 import type { PersistedState } from "./types.js";
 import { getSessionTtlMs } from "./utils/session-ttl.js";
+import { applyStorageConfigFile } from "./services/storage-config-file.js";
 
 export class AppContext {
   state!: PersistedState;
   readonly store: JsonStore;
+  private readonly storagesConfigPath: string;
   readonly drivers: DriverRegistry;
   readonly db: DbService;
   storageService!: StorageService;
@@ -18,8 +20,9 @@ export class AppContext {
   taskManager!: TaskManager;
   authService!: AuthService;
 
-  constructor(dataFilePath: string, dbFilePath: string, dataDir: string) {
+  constructor(dataFilePath: string, dbFilePath: string, dataDir: string, storagesConfigPath: string) {
     this.store = new JsonStore(dataFilePath);
+    this.storagesConfigPath = storagesConfigPath;
     this.drivers = new DriverRegistry();
     this.db = new DbService(dbFilePath);
     this.authService = new AuthService(this.db, {
@@ -35,6 +38,7 @@ export class AppContext {
     this.storageService = new StorageService(this.state, this.drivers);
     this.folderSizeCache = new FolderSizeCache(this.state);
     this.taskManager = new TaskManager(this.state);
+    await applyStorageConfigFile(this.storagesConfigPath, this.storageService);
     await this.storageService.refreshMetrics();
     await this.persist();
   }

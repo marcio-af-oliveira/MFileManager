@@ -8,6 +8,7 @@ interface SidebarProps {
   storages: StorageConfig[];
   activeStorageId: string;
   onNavigate: (storageId: string, path: string) => void;
+  onOpenInNewTab: (storageId: string, path: string) => void;
   onAddStorage: () => void;
   onEditStorage: (storage: StorageConfig) => void;
   onDeleteStorage: (storage: StorageConfig) => void;
@@ -23,10 +24,18 @@ const usageStateClass = (percent: number | null): string => {
   return "bg-emerald-500";
 };
 
+const storageStatusLabels: Record<StorageConfig["status"], string> = {
+  working: "Online",
+  error: "Error",
+  disabled: "Disabled",
+  unchecked: "Not checked"
+};
+
 export const Sidebar = ({
   storages,
   activeStorageId,
   onNavigate,
+  onOpenInNewTab,
   onAddStorage,
   onEditStorage,
   onDeleteStorage,
@@ -34,7 +43,14 @@ export const Sidebar = ({
   onRemovePin,
   onRenamePin
 }: SidebarProps): JSX.Element => (
-  <aside className="ui-panel ui-border w-80 overflow-auto border-r p-3">
+  <aside className="ui-panel ui-border max-h-[45dvh] w-full overflow-auto overscroll-contain border-b p-3 md:max-h-none md:w-80 md:border-b-0 md:border-r">
+    <div className="mb-3 flex items-center justify-between">
+      <h2 className="text-sm font-semibold">Storages</h2>
+      <button className="ui-border rounded-lg border bg-black/5 px-3 py-1.5 text-xs" onClick={onAddStorage}>
+        Add Storage
+      </button>
+    </div>
+
     {storages.length === 0 ? (
       <div className="ui-panel ui-border rounded-2xl border border-dashed p-4 text-center">
         <p className="mb-2 text-sm font-semibold">No storages yet</p>
@@ -47,6 +63,7 @@ export const Sidebar = ({
     {storages.map((storage, index) => {
       const active = storage.id === activeStorageId;
       const accent = resolveAccentColor(storage.accentColor);
+      const isConfigManaged = storage.managedBy === "config";
       return (
         <section
           key={storage.id}
@@ -59,13 +76,22 @@ export const Sidebar = ({
             <div className="flex items-center gap-2">
               <span className="h-3 w-3 rounded-full" style={{ backgroundColor: accent }} />
               <StorageIcon className="h-4 w-4" />
-              <strong>{storage.name}</strong>
+              <button className="font-semibold hover:underline" onClick={() => onNavigate(storage.id, "/")}>{storage.name}</button>
               <span className="rounded bg-black/10 px-2 py-0.5 text-xs">{storage.provider}</span>
             </div>
-            <span className={clsx("text-xs", storage.online ? "text-emerald-700" : "text-rose-700")}>
-              {storage.online ? "Online" : "Offline"}
+            <span
+              className={clsx(
+                "text-xs",
+                storage.status === "working" ? "text-emerald-700" : storage.status === "error" ? "text-rose-700" : "ui-muted"
+              )}
+            >
+              {storageStatusLabels[storage.status]}
             </span>
           </header>
+
+          {storage.status === "error" && storage.statusMessage ? (
+            <p className="mb-2 break-words text-xs text-rose-700">{storage.statusMessage}</p>
+          ) : null}
 
           <div className="mb-2 flex justify-end gap-2">
             <button
@@ -84,19 +110,28 @@ export const Sidebar = ({
             >
               ↓
             </button>
-            <button
-              className="ui-border rounded border px-2 py-1 text-xs"
-              onClick={() => onEditStorage(storage)}
-            >
-              Edit
-            </button>
-            <button
-              className="rounded border border-rose-500/60 bg-rose-500/10 px-2 py-1 text-xs text-rose-500"
-              onClick={() => onDeleteStorage(storage)}
-            >
-              Delete
-            </button>
+            {isConfigManaged ? null : (
+              <>
+                <button
+                  className="ui-border rounded border px-2 py-1 text-xs"
+                  onClick={() => onEditStorage(storage)}
+                >
+                  Edit
+                </button>
+                <button
+                  className="rounded border border-rose-500/60 bg-rose-500/10 px-2 py-1 text-xs text-rose-500"
+                  onClick={() => onDeleteStorage(storage)}
+                >
+                  Delete
+                </button>
+              </>
+            )}
           </div>
+          {isConfigManaged ? (
+            <p className="mb-2 text-right text-xs ui-muted" title="Edit storages.json to change this storage">
+              Defined in storages config file
+            </p>
+          ) : null}
 
           <div className="mb-3 rounded-xl bg-black/10 p-2 text-xs">
             <div className="mb-1 flex justify-between">
@@ -115,6 +150,10 @@ export const Sidebar = ({
             </div>
           </div>
 
+          {storage.usage.totalBytes === null && storage.usage.usedBytes === null && storage.status === "working" ? (
+            <p className="mb-3 text-xs ui-muted">Size not reported by this storage's server</p>
+          ) : null}
+
           <div className="ui-muted mb-2 text-xs font-semibold uppercase">Root & External Drives</div>
           <button
             className="ui-row-hover mb-2 block w-full rounded-lg bg-black/5 px-2 py-1 text-left text-sm"
@@ -126,10 +165,11 @@ export const Sidebar = ({
             <button
               key={mount.id}
               className="ui-border ui-row-hover mb-2 block w-full rounded-lg border p-2 text-left text-xs"
-              onClick={() => onNavigate(storage.id, mount.mountPath)}
+              onClick={() => onOpenInNewTab(storage.id, mount.mountPath)}
+              title="Open in a new tab"
             >
               <div className="font-semibold">{mount.label}</div>
-              <div className="ui-muted">{mount.mountPath}</div>
+              <div className="ui-muted truncate">{mount.mountPath}</div>
               <div className="mt-1 flex justify-between">
                 <span>Used {formatBytes(mount.usedBytes)}</span>
                 <span>Free {formatBytes(mount.freeBytes)}</span>

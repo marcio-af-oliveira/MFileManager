@@ -95,6 +95,104 @@ Run frontend:
 npm run dev -w @mfm/frontend
 ```
 
+## Agent Installation
+
+`fm-agent` is a Go binary that runs on each host whose files the app manages. It exposes configured directories and discovers mounted drives. The agent runs as root so it can read and write every configured root.
+
+Status: the agent currently supports `version`, `doctor`, and `drives`. The network service and pairing are not implemented yet, so this section covers building, configuring, and verifying the binary only.
+
+### Build
+
+Requires Go 1.27.5 or newer. From the repository root:
+
+```bash
+sh agent/scripts/build.sh
+```
+
+This writes six binaries to `agent/dist/`:
+
+- `fm-agent-linux-amd64`
+- `fm-agent-linux-arm64`
+- `fm-agent-linux-armv7`
+- `fm-agent-darwin-arm64`
+- `fm-agent-darwin-amd64`
+- `fm-agent-windows-amd64.exe`
+
+Binaries are built with `CGO_ENABLED=0`, so they have no C library dependencies.
+
+### Install from a release (Linux or macOS)
+
+Each release publishes the agent binaries, `SHA256SUMS`, and `install-agent.sh`. The installer detects the OS and architecture, verifies the checksum, installs `fm-agent` to `/usr/local/bin`, and creates a template config if none exists:
+
+```bash
+curl -fsSL https://github.com/marcio-af-oliveira/MFileManager/releases/latest/download/install-agent.sh | sudo sh
+```
+
+To pin a version, set `FM_AGENT_VERSION` to the release tag:
+
+```bash
+curl -fsSL https://github.com/marcio-af-oliveira/MFileManager/releases/download/0.0.2/install-agent.sh | sudo FM_AGENT_VERSION=0.0.2 sh
+```
+
+Other installer settings: `FM_AGENT_BIN_DIR` (install directory), `FM_AGENT_CONFIG` (config path). An existing config is never overwritten. Windows has no installer script; download `fm-agent-windows-amd64.exe` from the release manually.
+
+### Install from source (Linux example)
+
+```bash
+sudo install -m 0755 agent/dist/fm-agent-linux-amd64 /usr/local/bin/fm-agent
+sudo mkdir -p /etc/fm-agent
+```
+
+Use the binary that matches your host architecture (for example `fm-agent-linux-arm64` on ARM64 or `fm-agent-linux-armv7` on 32-bit ARM).
+
+### Configure
+
+Create the config file at the default path for your OS:
+
+| OS      | Default config path                                      |
+| ------- | -------------------------------------------------------- |
+| Linux   | `/etc/fm-agent/config.yaml`                              |
+| macOS   | `/Library/Application Support/fm-agent/config.yaml`      |
+| Windows | `%ProgramData%\fm-agent\config.yaml`                     |
+
+Example `/etc/fm-agent/config.yaml`:
+
+```yaml
+token: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+listen: ":7070"
+roots:
+  - path: /mnt/data
+    mode: rw
+  - path: /media/backup
+    mode: ro
+```
+
+- `token` is required and must be at least 32 characters. The installer generates one. Enter the same value in the app's Agent form. Anyone with the token can read and write every configured root.
+- `listen` is the address the agent serves on. The default is `:7070`.
+- `tls` is optional. Set `tls.cert` and `tls.key` to PEM file paths to serve HTTPS. Both are required when `tls` is set.
+- `path` must be an absolute path to an existing directory. Symlinks are resolved when the root is loaded.
+- `mode` is `rw` (read and write) or `ro` (read only).
+- Unknown keys are rejected, so typos fail at load time.
+- The installer writes the config readable by root only, since it holds the token.
+
+To use a different file, pass `--config PATH` to `doctor`.
+
+### Verify
+
+```bash
+sudo fm-agent doctor
+```
+
+`doctor` checks that the agent runs as root, the config loads, each root is readable, each `rw` root accepts a test write (it creates and removes a temporary file), and drive discovery works. It exits non-zero if any check fails.
+
+To list the drives the agent sees:
+
+```bash
+fm-agent drives
+```
+
+Discovery reports real filesystems only. Pseudo filesystems such as `proc`, `sysfs`, and `overlay` are excluded. Drives under `/media`, `/run/media`, or `/Volumes`, and devices the kernel marks as removable, are flagged `removable`.
+
 ## Docker Compose
 
 ```bash

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export type StorageProvider =
   | "local"
+  | "agent"
   | "s3"
   | "webdav"
   | "ftp"
@@ -38,6 +39,16 @@ export interface PinnedFolder {
   createdAt: string;
 }
 
+export type StorageStatus = "unchecked" | "working" | "error" | "disabled";
+
+export type StorageDetailsUsage =
+  | { available: true; totalBytes: number; usedBytes: number; freeBytes: number; usedPercent: number }
+  | { available: false; reason: string };
+
+export interface StorageDetails {
+  usage: StorageDetailsUsage;
+}
+
 export interface StorageConfig {
   id: string;
   name: string;
@@ -48,11 +59,15 @@ export interface StorageConfig {
   remark?: string;
   disabled: boolean;
   online: boolean;
+  status: StorageStatus;
+  statusMessage: string | null;
+  lastCheckedAt: string | null;
   rootPath: string;
   usage: StorageUsage;
   externalMounts: ExternalMount[];
   pinnedFolders: PinnedFolder[];
   options?: Record<string, unknown>;
+  managedBy?: "config";
 }
 
 export type FsEntryType = "file" | "folder";
@@ -190,6 +205,7 @@ export interface DriverMetadata {
   displayName: string;
   description: string;
   icon: string;
+  implemented: boolean;
   capabilities: DriverCapabilities;
   fields: DriverConfigField[];
 }
@@ -205,6 +221,7 @@ export const themeSettingsSchema = z.object({
 
 export const storageProviderSchema = z.enum([
   "local",
+  "agent",
   "s3",
   "webdav",
   "ftp",

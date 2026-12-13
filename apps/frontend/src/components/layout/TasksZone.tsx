@@ -16,7 +16,7 @@ export const TasksZone = ({ open, tasks, onClose, onCancel, onRetry, onClearComp
   }
 
   return (
-    <aside className="ui-panel ui-border fixed right-4 top-24 z-30 h-[75vh] w-[420px] animate-rise rounded-2xl border p-3 shadow-pop">
+    <aside className="ui-panel ui-border fixed inset-x-2 top-20 z-30 h-[78vh] w-auto animate-rise rounded-2xl border p-3 shadow-pop md:inset-x-auto md:right-4 md:top-24 md:h-[75vh] md:w-[420px]">
       <header className="mb-2 flex items-center justify-between">
         <h3 className="font-display text-lg">Tasks Zone</h3>
         <div className="flex gap-2">
@@ -28,7 +28,7 @@ export const TasksZone = ({ open, tasks, onClose, onCancel, onRetry, onClearComp
           </button>
         </div>
       </header>
-      <div className="h-[calc(100%-50px)] space-y-2 overflow-auto">
+      <div className="h-[calc(100%-50px)] space-y-2 overflow-auto overscroll-contain">
         {tasks.map((task) => (
           <article key={task.id} className="ui-border rounded-xl border bg-black/5 p-2 text-sm">
             <div className="mb-1 flex items-center justify-between">

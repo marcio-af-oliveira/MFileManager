@@ -1,13 +1,13 @@
-import { createReadStream, createWriteStream } from "node:fs";
-import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
-import type { StorageConfig } from "@mfm/shared";
+import type { FileSystemEntry, StorageConfig } from "@mfm/shared";
 import type { AppContext } from "../app-context.js";
+import { toDriverError } from "../drivers/driver-error.js";
 import { LocalStorageDriver } from "../drivers/local-storage-driver.js";
+import type { StorageDriver } from "../drivers/storage-driver.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -22,6 +22,36 @@ const mustLocalDriver = (ctx: AppContext, storageId: string): { storage: Storage
   return { storage, driver: ctx.drivers.getLocalDriver() };
 };
 
+const collectFilesRecursively = async (
+  storage: StorageConfig,
+  driver: StorageDriver,
+  path: string,
+  seen: Set<string> = new Set(),
+  archivePrefix = ""
+): Promise<Array<{ sourcePath: string; archivePath: string }>> => {
+  const normalizedPath = path || "/";
+  if (seen.has(normalizedPath)) {
+    return [];
+  }
+  seen.add(normalizedPath);
+
+  const entries = await driver.list(storage, normalizedPath);
+  const files: Array<{ sourcePath: string; archivePath: string }> = [];
+
+  for (const entry of entries) {
+    const entryArchivePath = archivePrefix ? `${archivePrefix}/${entry.name}` : entry.name;
+    if (entry.type === "file") {
+      files.push({ sourcePath: entry.path, archivePath: entryArchivePath });
+      continue;
+    }
+
+    const nested = await collectFilesRecursively(storage, driver, entry.path, seen, entryArchivePath);
+    files.push(...nested);
+  }
+
+  return files;
+};
+
 export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void => {
   app.get("/api/fs/list", async (request, reply) => {
     const query = request.query as { storageId?: string; path?: string };
@@ -30,7 +60,13 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     }
     const storage = ctx.storageService.mustFind(query.storageId);
     const driver = ctx.drivers.resolve(storage);
-    const entries = await driver.list(storage, query.path ?? "/");
+    let entries: FileSystemEntry[];
+    try {
+      entries = await driver.list(storage, query.path ?? "/");
+    } catch (error) {
+      const mapped = toDriverError(error);
+      return reply.status(502).send({ ok: false, error: mapped.message, code: mapped.code });
+    }
 
     const withFolderSizes = entries.map((entry) => {
       if (entry.type !== "folder") {
@@ -43,6 +79,9 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     return { ok: true, data: withFolderSizes };
   });
 
+  const inFlightFolderSizes = new Map<string, string>();
+  const unavailableFolderSizes = new Set<string>();
+
   app.get("/api/fs/folder-size", async (request, reply) => {
     const query = request.query as { storageId?: string; path?: string };
     if (!query.storageId || !query.path) {
@@ -51,24 +90,45 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
 
     const storage = ctx.storageService.mustFind(query.storageId);
     const driver = ctx.drivers.resolve(storage);
+    const key = `${query.storageId}:${query.path}`;
 
     const cached = ctx.folderSizeCache.get(query.storageId, query.path);
     if (cached !== null) {
       return { ok: true, data: { sizeBytes: cached, cached: true } };
     }
 
+    if (unavailableFolderSizes.has(key)) {
+      return { ok: true, data: { sizeBytes: null, cached: false, unavailable: true } };
+    }
+
+    const pendingTaskId = inFlightFolderSizes.get(key);
+    if (pendingTaskId) {
+      return { ok: true, data: { sizeBytes: null, cached: false, taskId: pendingTaskId } };
+    }
+
     const task = ctx.taskManager.createTask("folder-size-scan", `Scan size ${query.path}`, query.path);
+    task.storageId = query.storageId;
+    inFlightFolderSizes.set(key, task.id);
     void (async () => {
-      task.status = "running";
-      ctx.taskManager.touch(task);
-      const size = await driver.folderSize(storage, query.path!);
-      ctx.folderSizeCache.set(query.storageId!, query.path!, size);
-      task.status = "completed";
-      task.progress.percent = 100;
-      task.progress.totalBytes = size;
-      task.progress.bytesTransferred = size;
-      ctx.taskManager.touch(task);
-      await ctx.persist();
+      try {
+        task.status = "running";
+        ctx.taskManager.touch(task);
+        const size = await driver.folderSize(storage, query.path!);
+        ctx.folderSizeCache.set(query.storageId!, query.path!, size);
+        task.status = "completed";
+        task.progress.percent = 100;
+        task.progress.totalBytes = size;
+        task.progress.bytesTransferred = size;
+        ctx.taskManager.touch(task);
+      } catch (error) {
+        unavailableFolderSizes.add(key);
+        task.status = "failed";
+        task.errorLog = error instanceof Error ? error.message : String(error);
+        ctx.taskManager.touch(task);
+      } finally {
+        inFlightFolderSizes.delete(key);
+        await ctx.persist();
+      }
     })();
 
     return { ok: true, data: { sizeBytes: null, cached: false, taskId: task.id } };
@@ -115,13 +175,31 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     const task = ctx.taskManager.createTask("copy", `Copy ${body.sourcePath} -> ${body.destinationPath}`, body.sourcePath, body.destinationPath);
 
     void (async () => {
-      const source = mustLocalDriver(ctx, body.sourceStorageId!);
-      const destination = mustLocalDriver(ctx, body.destinationStorageId!);
-      const sourceAbs = source.driver.resolvePath(source.storage, body.sourcePath!);
-      const destAbs = destination.driver.resolvePath(destination.storage, body.destinationPath!);
-      await ctx.taskManager.runCopyTask(task, sourceAbs, destAbs);
-      ctx.folderSizeCache.invalidate(body.destinationStorageId!, body.destinationPath!);
-      await ctx.persist();
+      try {
+        if (body.sourceStorageId === body.destinationStorageId) {
+          const storage = ctx.storageService.mustFind(body.sourceStorageId!);
+          const driver = ctx.drivers.resolve(storage);
+          await driver.copy(storage, body.sourcePath!, body.destinationPath!);
+          task.status = "completed";
+          task.progress.percent = 100;
+          ctx.taskManager.touch(task);
+          ctx.folderSizeCache.invalidate(body.destinationStorageId!, body.destinationPath!);
+          await ctx.persist();
+          return;
+        }
+
+        const source = mustLocalDriver(ctx, body.sourceStorageId!);
+        const destination = mustLocalDriver(ctx, body.destinationStorageId!);
+        const sourceAbs = source.driver.resolvePath(source.storage, body.sourcePath!);
+        const destAbs = destination.driver.resolvePath(destination.storage, body.destinationPath!);
+        await ctx.taskManager.runCopyTask(task, sourceAbs, destAbs);
+        ctx.folderSizeCache.invalidate(body.destinationStorageId!, body.destinationPath!);
+        await ctx.persist();
+      } catch (error) {
+        task.status = "failed";
+        task.errorLog = error instanceof Error ? error.message : String(error);
+        ctx.taskManager.touch(task);
+      }
     })();
 
     return { ok: true, data: task };
@@ -141,18 +219,37 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
 
     const copyTask = ctx.taskManager.createTask("move", `Move ${body.sourcePath} -> ${body.destinationPath}`, body.sourcePath, body.destinationPath);
     void (async () => {
-      const source = mustLocalDriver(ctx, body.sourceStorageId!);
-      const destination = mustLocalDriver(ctx, body.destinationStorageId!);
-      const sourceAbs = source.driver.resolvePath(source.storage, body.sourcePath!);
-      const destAbs = destination.driver.resolvePath(destination.storage, body.destinationPath!);
-      await ctx.taskManager.runCopyTask(copyTask, sourceAbs, destAbs);
-      await source.driver.remove(source.storage, body.sourcePath!);
-      copyTask.status = "completed";
-      copyTask.progress.percent = 100;
-      ctx.taskManager.touch(copyTask);
-      ctx.folderSizeCache.invalidate(body.sourceStorageId!, body.sourcePath!);
-      ctx.folderSizeCache.invalidate(body.destinationStorageId!, body.destinationPath!);
-      await ctx.persist();
+      try {
+        if (body.sourceStorageId === body.destinationStorageId) {
+          const storage = ctx.storageService.mustFind(body.sourceStorageId!);
+          const driver = ctx.drivers.resolve(storage);
+          await driver.move(storage, body.sourcePath!, body.destinationPath!);
+          copyTask.status = "completed";
+          copyTask.progress.percent = 100;
+          ctx.taskManager.touch(copyTask);
+          ctx.folderSizeCache.invalidate(body.sourceStorageId!, body.sourcePath!);
+          ctx.folderSizeCache.invalidate(body.destinationStorageId!, body.destinationPath!);
+          await ctx.persist();
+          return;
+        }
+
+        const source = mustLocalDriver(ctx, body.sourceStorageId!);
+        const destination = mustLocalDriver(ctx, body.destinationStorageId!);
+        const sourceAbs = source.driver.resolvePath(source.storage, body.sourcePath!);
+        const destAbs = destination.driver.resolvePath(destination.storage, body.destinationPath!);
+        await ctx.taskManager.runCopyTask(copyTask, sourceAbs, destAbs);
+        await source.driver.remove(source.storage, body.sourcePath!);
+        copyTask.status = "completed";
+        copyTask.progress.percent = 100;
+        ctx.taskManager.touch(copyTask);
+        ctx.folderSizeCache.invalidate(body.sourceStorageId!, body.sourcePath!);
+        ctx.folderSizeCache.invalidate(body.destinationStorageId!, body.destinationPath!);
+        await ctx.persist();
+      } catch (error) {
+        copyTask.status = "failed";
+        copyTask.errorLog = error instanceof Error ? error.message : String(error);
+        ctx.taskManager.touch(copyTask);
+      }
     })();
 
     return { ok: true, data: copyTask };
@@ -165,40 +262,43 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
       return reply.status(400).send({ ok: false, error: "storageId is required" });
     }
 
-    const { storage, driver } = mustLocalDriver(ctx, storageId);
-    const targetDir = driver.resolvePath(storage, path);
+    const storage = ctx.storageService.mustFind(storageId);
+    const driver = ctx.drivers.resolve(storage);
     const task = ctx.taskManager.createTask("upload", `Upload to ${path}`, path);
     task.status = "running";
     ctx.taskManager.touch(task);
 
     const files = request.files();
+    const uploadFiles: Array<{ filename: string; data: Buffer }> = [];
     let completed = 0;
     let totalBytes = 0;
     let bytesTransferred = 0;
+
     for await (const file of files) {
-      const destination = `${targetDir}/${file.filename}`;
-      await new Promise<void>((resolve, reject) => {
-        file.file.on("data", (chunk: Buffer) => {
-          bytesTransferred += chunk.length;
-          task.progress.bytesTransferred = bytesTransferred;
-          task.progress.totalBytes = Math.max(totalBytes, bytesTransferred);
-          task.progress.percent =
-            task.progress.totalBytes > 0
-              ? Math.round((task.progress.bytesTransferred / task.progress.totalBytes) * 100)
-              : 0;
-          ctx.taskManager.touch(task);
-        });
+      const chunks: Buffer[] = [];
+      for await (const chunk of file.file) {
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        chunks.push(buffer);
+        bytesTransferred += buffer.length;
+        task.progress.bytesTransferred = bytesTransferred;
+        task.progress.totalBytes = Math.max(totalBytes, bytesTransferred);
+        task.progress.percent =
+          task.progress.totalBytes > 0
+            ? Math.round((task.progress.bytesTransferred / task.progress.totalBytes) * 100)
+            : 0;
+        ctx.taskManager.touch(task);
+      }
 
-        file.file.pipe(createWriteStream(destination)).on("finish", resolve).on("error", reject);
-      });
-
-      const st = await stat(destination);
-      totalBytes += st.size;
+      const data = Buffer.concat(chunks);
+      totalBytes += data.length;
+      uploadFiles.push({ filename: file.filename, data });
       completed += 1;
       task.progress.itemsCompleted = completed;
       task.progress.totalItems = Math.max(task.progress.totalItems, completed);
       ctx.taskManager.touch(task);
     }
+
+    await driver.upload(storage, path, uploadFiles);
 
     task.status = "completed";
     task.progress.percent = 100;
@@ -313,13 +413,14 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
       return reply.status(400).send({ ok: false, error: "storageId and path required" });
     }
 
-    const { storage, driver } = mustLocalDriver(ctx, query.storageId);
-    const absolute = driver.resolvePath(storage, query.path);
-    const st = await stat(absolute);
+    const storage = ctx.storageService.mustFind(query.storageId);
+    const driver = ctx.drivers.resolve(storage);
 
-    if (!st.isDirectory() || query.zip !== "1") {
+    if (query.zip !== "1") {
+      const data = await driver.download(storage, query.path);
+      reply.header("Content-Type", "application/octet-stream");
       reply.header("Content-Disposition", `attachment; filename=\"${basename(query.path)}\"`);
-      return reply.send(createReadStream(absolute));
+      return reply.send(data);
     }
 
     reply.raw.writeHead(200, {
@@ -328,7 +429,11 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     });
 
     const archive = archiver("zip", { zlib: { level: 9 } });
-    archive.directory(absolute, false);
+    const files = await collectFilesRecursively(storage, driver, query.path);
+    for (const file of files) {
+      const data = await driver.download(storage, file.sourcePath);
+      archive.append(data, { name: file.archivePath });
+    }
     archive.finalize();
     return reply.send(archive);
   });

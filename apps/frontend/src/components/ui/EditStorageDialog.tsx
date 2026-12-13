@@ -1,22 +1,34 @@
-import { useEffect, useState } from "react";
-import type { StorageConfig } from "@mfm/shared";
+import { useEffect, useMemo, useState } from "react";
+import type { DriverMetadata, StorageConfig } from "@mfm/shared";
 import { BaseModal } from "./BaseModal";
 
 interface EditStorageDialogProps {
   open: boolean;
   storage: StorageConfig | null;
+  drivers: DriverMetadata[];
   onClose: () => void;
   onSave: (storageId: string, patch: Partial<StorageConfig>) => Promise<void>;
 }
 
-export const EditStorageDialog = ({ open, storage, onClose, onSave }: EditStorageDialogProps): JSX.Element | null => {
+export const EditStorageDialog = ({ open, storage, drivers, onClose, onSave }: EditStorageDialogProps): JSX.Element | null => {
   const [name, setName] = useState("");
   const [mountPath, setMountPath] = useState("/");
   const [accentColor, setAccentColor] = useState("#38bdf8");
   const [remark, setRemark] = useState("");
+  const [options, setOptions] = useState<Record<string, unknown>>({});
   const [disabled, setDisabled] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  const selectedDriver = useMemo(
+    () => drivers.find((driver) => driver.provider === storage?.provider) ?? null,
+    [drivers, storage?.provider]
+  );
+
+  const defaultPathFromName = (value: string): string => {
+    const trimmed = value.trim();
+    return trimmed ? `/${trimmed}` : "/";
+  };
 
   useEffect(() => {
     if (!open || !storage) {
@@ -27,6 +39,7 @@ export const EditStorageDialog = ({ open, storage, onClose, onSave }: EditStorag
     setMountPath(storage.mountPath);
     setAccentColor(String(storage.accentColor || "#38bdf8"));
     setRemark(storage.remark ?? "");
+    setOptions((storage.options as Record<string, unknown>) ?? {});
     setDisabled(storage.disabled);
     setSubmitting(false);
     setError("");
@@ -58,7 +71,8 @@ export const EditStorageDialog = ({ open, storage, onClose, onSave }: EditStorag
             mountPath: mountPath.trim() || storage.mountPath,
             accentColor: normalizedAccent,
             remark: remark.trim(),
-            disabled
+            disabled,
+            options
           });
         } catch (saveError) {
           setError(saveError instanceof Error ? saveError.message : "Unable to save storage changes.");
@@ -71,7 +85,20 @@ export const EditStorageDialog = ({ open, storage, onClose, onSave }: EditStorag
       <div className="space-y-3">
         <div>
           <label className="mb-1 block text-xs font-semibold">Name</label>
-          <input className="ui-input w-full rounded-lg border px-3 py-2" value={name} onChange={(event) => setName(event.target.value)} />
+          <input
+            className="ui-input w-full rounded-lg border px-3 py-2"
+            value={name}
+            onChange={(event) => {
+              const nextName = event.target.value;
+              const prevDefaultPath = defaultPathFromName(name);
+              const nextDefaultPath = defaultPathFromName(nextName);
+
+              setName(nextName);
+              if (mountPath === prevDefaultPath) {
+                setMountPath(nextDefaultPath);
+              }
+            }}
+          />
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold">Mount Path</label>
@@ -103,6 +130,37 @@ export const EditStorageDialog = ({ open, storage, onClose, onSave }: EditStorag
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={disabled} onChange={(event) => setDisabled(event.target.checked)} /> Disable storage
         </label>
+
+        {selectedDriver?.fields.map((field) => (
+          <div key={field.key}>
+            <label className="mb-1 block text-xs font-semibold">{field.label}</label>
+            {field.type === "boolean" ? (
+              <label className="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={Boolean(options[field.key])}
+                  onChange={(event) => setOptions((prev) => ({ ...prev, [field.key]: event.target.checked }))}
+                />
+                Enabled
+              </label>
+            ) : (
+              <input
+                className="ui-input w-full rounded-lg border px-3 py-2"
+                type={field.type === "password" ? "password" : field.type === "number" ? "number" : "text"}
+                placeholder={field.placeholder}
+                value={String(options[field.key] ?? field.defaultValue ?? "")}
+                onChange={(event) =>
+                  setOptions((prev) => ({
+                    ...prev,
+                    [field.key]: field.type === "number" ? Number(event.target.value) : event.target.value
+                  }))
+                }
+              />
+            )}
+            {field.helpText ? <p className="ui-muted mt-1 text-xs">{field.helpText}</p> : null}
+          </div>
+        ))}
+
         {error ? <p className="text-xs text-rose-500">{error}</p> : null}
       </div>
     </BaseModal>

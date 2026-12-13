@@ -2,8 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7ecdd" />
     <title>MFileManager</title>
+    <style>
+      html { background-color: #f7ecdd; }
+      html.dark { background-color: #111827; }
+    </style>
     <script>
       (function () {
         var stored = localStorage.getItem("mfm_theme_mode") || "system";
@@ -12,6 +18,10 @@
           (stored === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.classList.toggle("dark", isDark);
         document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+        document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+        document.documentElement.style.backgroundColor = isDark ? "#111827" : "#f7ecdd";
+        var themeColor = document.querySelector('meta[name="theme-color"]');
+        if (themeColor) themeColor.setAttribute("content", isDark ? "#111827" : "#f7ecdd");
       })();
     </script>
   </head>

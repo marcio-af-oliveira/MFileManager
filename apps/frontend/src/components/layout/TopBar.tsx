@@ -8,8 +8,6 @@ interface TopBarProps {
   setQuery: (value: string) => void;
   searchScope: string;
   setSearchScope: (value: string) => void;
-  searchType: "all" | "files" | "folders";
-  setSearchType: (value: "all" | "files" | "folders") => void;
   storages: StorageConfig[];
   results: SearchResult[];
   onResultClick: (result: SearchResult) => void;
@@ -22,8 +20,6 @@ export const TopBar = ({
   setQuery,
   searchScope,
   setSearchScope,
-  searchType,
-  setSearchType,
   storages,
   results,
   onResultClick,
@@ -32,7 +28,7 @@ export const TopBar = ({
 }: TopBarProps): JSX.Element => (
   <header className="ui-panel ui-border relative border-b p-3">
     <div className="flex flex-wrap items-center gap-2">
-      <div className="relative min-w-[280px] flex-1">
+      <div className="relative min-w-0 w-full md:min-w-[280px] md:flex-1">
         <SearchIcon className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-muted" />
         <input
           value={query}
@@ -44,7 +40,7 @@ export const TopBar = ({
       <select
         value={searchScope}
         onChange={(event) => setSearchScope(event.target.value)}
-        className="ui-input rounded-xl border px-2 py-2"
+        className="ui-input w-full rounded-xl border px-2 py-2 sm:w-auto"
       >
         <option value="all">All Storages</option>
         {storages.map((storage) => (
@@ -53,18 +49,7 @@ export const TopBar = ({
           </option>
         ))}
       </select>
-      <div className="ui-input flex rounded-xl border p-0.5 text-sm">
-        {(["all", "files", "folders"] as const).map((value) => (
-          <button
-            key={value}
-            onClick={() => setSearchType(value)}
-            className={value === searchType ? "rounded-lg bg-sky-200/30 px-2 py-1" : "px-2 py-1"}
-          >
-            {value}
-          </button>
-        ))}
-      </div>
-      <button className="ui-input relative rounded-xl border p-2" onClick={onToggleTasks}>
+      <button className="ui-input relative rounded-xl border p-2" onClick={onToggleTasks} aria-label="Toggle tasks">
         <TaskIcon className="h-5 w-5" />
         {tasksCount > 0 ? (
           <span className="absolute -right-2 -top-2 rounded-full bg-rose-500 px-2 py-0.5 text-xs text-white">
@@ -75,7 +60,7 @@ export const TopBar = ({
     </div>
 
     {query && results.length > 0 ? (
-      <div className="ui-panel ui-border absolute left-3 right-3 top-16 z-20 max-h-80 overflow-auto rounded-2xl border shadow-pop">
+      <div className="ui-panel ui-border absolute left-3 right-3 top-20 z-20 max-h-80 overflow-auto rounded-2xl border shadow-pop md:top-16">
         {results.map((result) => (
           <button
             key={`${result.storageId}:${result.entry.path}`}

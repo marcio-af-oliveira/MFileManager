@@ -38,4 +38,12 @@ export class RemoteStubDriver implements StorageDriver {
   async move(_storage: StorageConfig, _sourcePath: string, _destinationPath: string): Promise<void> {}
 
   async remove(_storage: StorageConfig, _path: string): Promise<void> {}
+
+  async upload(_storage: StorageConfig, _path: string, _files: Array<{ filename: string; data: Buffer }>): Promise<void> {
+    throw new Error(`Provider ${this.provider} upload is not implemented`);
+  }
+
+  async download(_storage: StorageConfig, _path: string): Promise<Buffer> {
+    throw new Error(`Provider ${this.provider} download is not implemented`);
+  }
 }

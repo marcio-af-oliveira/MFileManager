@@ -35,7 +35,7 @@ export const TabBar = ({
           <div
             key={tab.id}
             className={clsx(
-              "group flex items-center gap-2 rounded-xl border px-3 py-2 text-sm transition",
+              "group shrink-0 flex items-center gap-2 rounded-xl border px-3 py-2 text-sm transition",
               activeTabId === tab.id
                 ? "ui-border ui-panel shadow"
                 : "border-transparent bg-black/5 hover:border-[var(--border-main)]"
@@ -43,7 +43,7 @@ export const TabBar = ({
           >
             <button onClick={() => onActivate(tab.id)} className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: accent }} />
-              <span className="max-w-40 truncate">{tab.title ?? tab.currentPath}</span>
+              <span className="max-w-28 truncate md:max-w-40">{tab.title ?? tab.currentPath}</span>
             </button>
             <button className="text-xs text-muted" onClick={() => onTogglePin(tab.id)}>
               {tab.pinned ? "Unpin" : "Pin"}
@@ -57,7 +57,7 @@ export const TabBar = ({
           </div>
         );
       })}
-      <button className="ui-border rounded-xl border border-dashed p-2" onClick={onCreate} title="New tab">
+      <button className="ui-border shrink-0 rounded-xl border border-dashed p-2" onClick={onCreate} title="New tab">
         <PlusIcon className="h-5 w-5" />
       </button>
     </div>

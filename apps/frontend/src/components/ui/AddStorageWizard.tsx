@@ -30,6 +30,11 @@ export const AddStorageWizard = ({
   const [disabled, setDisabled] = useState(false);
   const [status, setStatus] = useState<string>("");
 
+  const defaultPathFromName = (value: string): string => {
+    const trimmed = value.trim();
+    return trimmed ? `/${trimmed}` : "/";
+  };
+
   const selectedDriver = useMemo(
     () => drivers.find((driver) => driver.provider === selectedProvider),
     [drivers, selectedProvider]
@@ -118,6 +123,7 @@ export const AddStorageWizard = ({
                   onClick={() => {
                     setSelectedProvider(driver.provider);
                     setName(driver.displayName);
+                    setMountPath(defaultPathFromName(driver.displayName));
                     const defaults: Record<string, unknown> = {};
                     for (const field of driver.fields) {
                       if (field.defaultValue !== undefined) {
@@ -139,7 +145,19 @@ export const AddStorageWizard = ({
           <div className="space-y-3">
             <div>
               <label className="mb-1 block text-xs font-semibold">Name</label>
-              <input className="ui-input w-full rounded-lg border px-3 py-2" value={name} onChange={(event) => setName(event.target.value)} />
+              <input
+                className="ui-input w-full rounded-lg border px-3 py-2"
+                value={name}
+                onChange={(event) => {
+                  const nextName = event.target.value;
+                  const prevDefaultPath = defaultPathFromName(name);
+                  const nextDefaultPath = defaultPathFromName(nextName);
+                  setName(nextName);
+                  if (mountPath === prevDefaultPath) {
+                    setMountPath(nextDefaultPath);
+                  }
+                }}
+              />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold">Mount Path</label>

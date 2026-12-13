@@ -15,7 +15,7 @@ interface ContextMenuProps {
 }
 
 export const ContextMenu = ({ open, anchor, actions, onClose, children }: ContextMenuProps): JSX.Element => (
-  <div className="relative" onContextMenu={(event) => event.preventDefault()}>
+  <div className="relative flex min-h-0 flex-1 flex-col" onContextMenu={(event) => event.preventDefault()}>
     {children}
     {open && anchor ? (
       <div className="fixed inset-0 z-40" onClick={onClose} role="presentation">

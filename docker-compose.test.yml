@@ -1,0 +1,27 @@
+# Real WebDAV and SFTP servers for the backend integration tests.
+#
+#   docker compose -f docker-compose.test.yml up -d
+#   npm run test:integration -w @mfm/backend
+#   docker compose -f docker-compose.test.yml down
+#
+# Host ports: WebDAV 18080, SFTP 12222 (see docs/integration-tests.md for reaching them from containers).
+name: mfm-test
+
+services:
+  webdav:
+    image: hacdias/webdav:latest
+    command: ["--config", "/config.yaml"]
+    ports:
+      - "18080:6060"
+    volumes:
+      - ./apps/backend/test/docker/webdav/config.yaml:/config.yaml:ro
+      - ./apps/backend/test/docker/webdav/data:/data
+
+  sftp:
+    image: atmoz/sftp:alpine
+    # user:password:uid:gid:home-subdirectory
+    command: "mfm:mfm-secret:1001:100:upload"
+    ports:
+      - "12222:22"
+    volumes:
+      - ./apps/backend/test/docker/sftp/seed.sh:/etc/sftp.d/seed.sh:ro

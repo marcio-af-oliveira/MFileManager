@@ -25,6 +25,8 @@ export const BaseModal = ({
       return;
     }
 
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         onClose();
@@ -35,7 +37,10 @@ export const BaseModal = ({
     };
 
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [open, onClose, onConfirm]);
 
   if (!open) {
@@ -60,7 +65,7 @@ export const BaseModal = ({
             <CloseIcon className="h-5 w-5" />
           </button>
         </header>
-        <div className="max-h-[70vh] overflow-auto p-4">{children}</div>
+        <div className="max-h-[70vh] overflow-auto overscroll-contain p-4">{children}</div>
         <footer className="ui-border flex justify-end gap-2 border-t p-4">
           <button className="ui-border rounded-xl border px-4 py-2" onClick={onClose}>
             {cancelLabel}

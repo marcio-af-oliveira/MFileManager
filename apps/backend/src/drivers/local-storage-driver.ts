@@ -5,6 +5,8 @@ import {
   readdir,
   rename,
   rm,
+  writeFile,
+  readFile,
   stat,
   statfs
 } from "node:fs/promises";
@@ -195,5 +197,18 @@ export class LocalStorageDriver implements StorageDriver {
   async remove(storage: StorageConfig, path: string): Promise<void> {
     const target = this.resolvePath(storage, path);
     await rm(target, { recursive: true, force: true });
+  }
+
+  async upload(storage: StorageConfig, path: string, files: Array<{ filename: string; data: Buffer }>): Promise<void> {
+    const targetDir = this.resolvePath(storage, path);
+    await mkdir(targetDir, { recursive: true });
+    for (const file of files) {
+      await writeFile(join(targetDir, file.filename), file.data);
+    }
+  }
+
+  async download(storage: StorageConfig, path: string): Promise<Buffer> {
+    const target = this.resolvePath(storage, path);
+    return readFile(target);
   }
 }
