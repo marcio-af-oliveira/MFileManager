@@ -9,8 +9,9 @@ services:
       NODE_ENV: production
       PORT: 3400
       DATA_DIR: /app/data
-      ADMIN_USERNAME: admin
-      ADMIN_PASSWORD: change-me-please
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-change-me-please}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-change-me-please}"
+      COOKIE_SECURE: "false"
       # ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       # SESSION_SECRET: optional-persistent-secret
       SESSION_TTL: 7d

@@ -4,7 +4,16 @@ import type { AppContext } from "../app-context.js";
 
 const cookieName = "mfm_session";
 
+const resolveCookieSecure = (): boolean => {
+  if (process.env.COOKIE_SECURE !== undefined) {
+    return process.env.COOKIE_SECURE === "true";
+  }
+  return process.env.NODE_ENV === "production";
+};
+
 export const registerAuthRoutes = (app: FastifyInstance, ctx: AppContext): void => {
+  const cookieSecure = resolveCookieSecure();
+
   app.post("/api/auth/login", async (request, reply) => {
     const parsed = authLoginSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -18,7 +27,7 @@ export const registerAuthRoutes = (app: FastifyInstance, ctx: AppContext): void 
         path: "/",
         httpOnly: true,
         sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
+        secure: cookieSecure,
         expires: new Date(result.expiresAt)
       });
       return { ok: true, data: { username: parsed.data.username } };
