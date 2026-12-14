@@ -12,6 +12,7 @@ import { registerStorageRoutes } from "./routes/storages.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerFsRoutes } from "./routes/fs.js";
 import { registerSearchRoutes } from "./routes/search.js";
+import { registerIntegrationRoutes } from "./routes/integrations.js";
 
 const port = Number(process.env.PORT ?? 3400);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -48,6 +49,10 @@ const start = async (): Promise<void> => {
     if (request.url === "/api/auth/login") {
       return;
     }
+    // The OnlyOffice Document Server fetches files with a signed URL and cannot carry the session cookie.
+    if (request.url.startsWith("/api/fs/signed-content?") || request.url === "/api/fs/signed-content") {
+      return;
+    }
     const session = ctx.authService.validateSession(request.cookies.mfm_session);
     if (!session) {
       return reply.status(401).send({ ok: false, error: "Unauthorized" });
@@ -61,6 +66,7 @@ const start = async (): Promise<void> => {
   registerTaskRoutes(app, ctx);
   registerFsRoutes(app, ctx);
   registerSearchRoutes(app, ctx);
+  registerIntegrationRoutes(app, ctx);
 
   app.setNotFoundHandler((request, reply) => {
     if (request.url.startsWith("/api")) {

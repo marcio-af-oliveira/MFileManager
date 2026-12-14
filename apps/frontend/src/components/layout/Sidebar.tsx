@@ -238,8 +238,8 @@ export const Sidebar = ({
                 tag="System"
                 active={active}
                 accentColor={storage.accentColor}
-                title="Open storage root"
-                onClick={() => onNavigate(storage.id, "/")}
+                title="Open in a new tab"
+                onClick={() => onOpenInNewTab(storage.id, "/")}
               />
             ) : (
               <DriveRow

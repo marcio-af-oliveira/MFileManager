@@ -76,9 +76,36 @@ export const extractArchive = (
 ): Promise<unknown> =>
   apiSend("/api/fs/extract", "POST", { storageId, archivePath, destinationPath });
 
+export const compressEntries = (
+  storageId: string,
+  paths: string[],
+  name?: string,
+  destinationDir?: string
+): Promise<unknown> =>
+  apiSend("/api/fs/compress", "POST", { storageId, paths, name, destinationDir });
+
+export interface Integrations {
+  onlyoffice: { enabled: boolean };
+  transcode: { enabled: boolean };
+}
+
+export const fetchIntegrations = (): Promise<Integrations> => apiGet("/api/integrations");
+
+export interface OnlyOfficeConfig {
+  apiOrigin: string;
+  config: Record<string, unknown>;
+}
+
+export const fetchOnlyOfficeConfig = (storageId: string, path: string): Promise<OnlyOfficeConfig> =>
+  apiSend("/api/fs/onlyoffice-config", "POST", { storageId, path });
+
 // `inline` asks for a browser-viewable response (image, video, or text). Without it the file downloads.
 export const fileContentUrl = (storageId: string, path: string, inline: boolean): string =>
   `/api/fs/download?storageId=${encodeURIComponent(storageId)}&path=${encodeURIComponent(path)}${inline ? "&disposition=inline" : ""}`;
+
+// Streams the file through server-side ffmpeg into a browser-playable MP4 (slow, but universal).
+export const fileTranscodeUrl = (storageId: string, path: string): string =>
+  `/api/fs/transcode?storageId=${encodeURIComponent(storageId)}&path=${encodeURIComponent(path)}`;
 
 export const saveTextFile = async (storageId: string, path: string, text: string): Promise<void> => {
   const slash = path.lastIndexOf("/");

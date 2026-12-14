@@ -31,3 +31,29 @@ export interface StorageDriver {
   upload(storage: StorageConfig, path: string, files: Array<{ filename: string; data: Buffer }>): Promise<void>;
   download(storage: StorageConfig, path: string): Promise<Buffer>;
 }
+
+// Drivers that can compress sources into a zip and extract archives on the storage itself,
+// so file data never transits the backend. Operations run as jobs whose byte progress the
+// backend polls to feed the task view.
+export interface ArchiveJobStatus {
+  status: "running" | "completed" | "failed";
+  processedBytes: number;
+  totalBytes: number;
+  error?: string;
+}
+
+export interface ArchiveJob {
+  poll(): Promise<ArchiveJobStatus>;
+}
+
+export interface ArchiveCapableDriver {
+  compress(storage: StorageConfig, sources: string[], destinationPath: string): Promise<ArchiveJob>;
+  extract(storage: StorageConfig, archivePath: string, destinationPath: string): Promise<ArchiveJob>;
+}
+
+export const asArchiveCapable = (driver: StorageDriver): ArchiveCapableDriver | null => {
+  const candidate = driver as unknown as Partial<ArchiveCapableDriver>;
+  return typeof candidate.compress === "function" && typeof candidate.extract === "function"
+    ? (driver as unknown as ArchiveCapableDriver)
+    : null;
+};

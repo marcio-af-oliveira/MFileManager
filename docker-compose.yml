@@ -2,7 +2,14 @@ version: "3.9"
 
 services:
   mfilemanager:
+    # Build locally to include the ONLYOFFICE Document Server in the same container:
+    #   docker compose build
+    # Set WITH_ONLYOFFICE to "0" for the small image without document editing.
     image: ghcr.io/marcio-af-oliveira/mfilemanager:latest
+    build:
+      context: .
+      args:
+        WITH_ONLYOFFICE: "1"
     container_name: mfilemanager
     restart: unless-stopped
     environment:
@@ -15,6 +22,10 @@ services:
       # ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       # SESSION_SECRET: optional-persistent-secret
       SESSION_TTL: 7d
+      # Recommended when OnlyOffice editing is enabled: shared secret between app and Document Server.
+      # ONLYOFFICE_JWT_SECRET: "${ONLYOFFICE_JWT_SECRET:-}"
+      # The bundled Document Server is reachable only inside the container; set this to override.
+      # ONLYOFFICE_URL: http://127.0.0.1
     ports:
       - "3400:3400"
     volumes:

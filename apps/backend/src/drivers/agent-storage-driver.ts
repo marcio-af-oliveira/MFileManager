@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import type { ExternalMount, FileSystemEntry, StorageConfig, StorageDetails, StorageUsage } from "@mfm/shared";
 import { DriverError, classifyNodeError, describeError, toDriverError, type DriverErrorCode } from "./driver-error.js";
 import { buildDriveList, normalizeMountPath, type DriveCandidate } from "../utils/drives.js";
-import type { ConnectionCheck, SearchOptions, StorageDriver } from "./storage-driver.js";
+import type { ArchiveJob, ConnectionCheck, SearchOptions, StorageDriver } from "./storage-driver.js";
 
 const DEFAULT_PORT = 7070;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -125,7 +125,7 @@ const send = async (
   conn: AgentConnection,
   method: string,
   route: string,
-  options: { query?: Record<string, string>; json?: unknown; body?: Buffer } = {}
+  options: { query?: Record<string, string>; json?: unknown; body?: Buffer; timeoutMs?: number } = {}
 ): Promise<Response> => {
   const url = new URL(route, conn.baseUrl);
   for (const [key, value] of Object.entries(options.query ?? {})) {
@@ -144,7 +144,7 @@ const send = async (
 
   let response: Response;
   try {
-    response = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    response = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS) });
   } catch (error) {
     throw connectionError(error, conn);
   }
@@ -293,5 +293,47 @@ export class AgentStorageDriver implements StorageDriver {
     const conn = readConnection(storage);
     const response = await send(conn, "GET", "/v1/fs/read", { query: { root: conn.root, path: virtualPath(path) } });
     return Buffer.from(await response.arrayBuffer());
+  }
+
+  // The agent builds and unpacks archives itself, so file data never leaves the storage machine.
+  // The work runs as a job on the agent; poll() reports its byte progress.
+  async compress(storage: StorageConfig, sources: string[], destinationPath: string): Promise<ArchiveJob> {
+    const conn = readConnection(storage);
+    const response = await send(conn, "POST", "/v1/fs/compress", {
+      query: { root: conn.root },
+      json: { sources: sources.map(virtualPath), to: virtualPath(destinationPath) }
+    });
+    const { jobId } = (await response.json()) as { jobId: string };
+    return this.pollArchiveJob(conn, jobId);
+  }
+
+  async extract(storage: StorageConfig, archivePath: string, destinationPath: string): Promise<ArchiveJob> {
+    const conn = readConnection(storage);
+    const response = await send(conn, "POST", "/v1/fs/extract", {
+      query: { root: conn.root },
+      json: { archive: virtualPath(archivePath), to: virtualPath(destinationPath) }
+    });
+    const { jobId } = (await response.json()) as { jobId: string };
+    return this.pollArchiveJob(conn, jobId);
+  }
+
+  private async pollArchiveJob(conn: AgentConnection, jobId: string): Promise<ArchiveJob> {
+    return {
+      poll: async () => {
+        const response = await send(conn, "GET", "/v1/fs/jobs", { query: { id: jobId } });
+        const body = (await response.json()) as {
+          status: string;
+          processedBytes: number;
+          totalBytes: number;
+          error?: string;
+        };
+        return {
+          status: body.status === "completed" || body.status === "failed" ? body.status : "running",
+          processedBytes: body.processedBytes,
+          totalBytes: body.totalBytes,
+          error: body.error
+        };
+      }
+    };
   }
 }

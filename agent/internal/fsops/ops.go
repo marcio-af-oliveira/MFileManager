@@ -181,14 +181,29 @@ func (r Root) WriteAtomic(virtual string, data io.Reader) error {
 	return nil
 }
 
+// System disks are full of pseudo filesystems and huge caches that are noise for a file search
+// and dominate the walk time. These names are pruned only when the search root is the system root.
+var searchSkipAtRoot = map[string]bool{
+	"proc": true, "sys": true, "dev": true, "run": true,
+	"tmp": true, "snap": true, "lost+found": true, "var": true,
+}
+
+// Build and package-manager trees are pruned at any depth on a system root.
+var searchSkipAnywhere = map[string]bool{
+	"node_modules": true, ".git": true, "__pycache__": true,
+	".venv": true, "venv": true, ".cache": true, ".npm": true,
+}
+
 // Search returns items under virtual whose names contain query (case-insensitive). kind is "all", "files" or
-// "folders". Symbolic links are listed but not followed. Search stops after limit results.
+// "folders". Symbolic links are listed but not followed. Search stops after limit results. When the root is the
+// system root, pseudo filesystems and cache trees are skipped.
 func (r Root) Search(virtual, query, kind string, limit int) ([]Entry, error) {
 	start, err := r.Resolve(virtual)
 	if err != nil {
 		return nil, err
 	}
 	needle := strings.ToLower(query)
+	systemRoot := filepath.Clean(start) == string(filepath.Separator)
 	results := []Entry{}
 	err = filepath.WalkDir(start, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -201,6 +216,14 @@ func (r Root) Search(virtual, query, kind string, limit int) ([]Entry, error) {
 			return nil
 		}
 		isFolder := d.IsDir()
+		if isFolder && systemRoot {
+			lower := strings.ToLower(d.Name())
+			rel, relErr := filepath.Rel(start, p)
+			atRoot := relErr == nil && !strings.Contains(rel, string(filepath.Separator))
+			if (atRoot && searchSkipAtRoot[lower]) || searchSkipAnywhere[lower] {
+				return fs.SkipDir
+			}
+		}
 		if (kind == "files" && isFolder) || (kind == "folders" && !isFolder) {
 			return nil
 		}

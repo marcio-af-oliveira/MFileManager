@@ -104,6 +104,9 @@ DATA_DIR="$PWD/data" ADMIN_USERNAME=admin ADMIN_PASSWORD='choose-a-password' npm
 | `DATA_DIR` | Recommended locally | Folder for the database, session secret, and storage config. Defaults to `/app/data`, which exists only inside the Docker container |
 | `PORT` | No | Backend port. Default `3400` |
 | `SESSION_TTL` | No | Session length, for example `12h` or `7d`. Default `7d` |
+| `ONLYOFFICE_URL` | No | Base URL of a self-hosted ONLYOFFICE Document Server (for example `http://192.168.1.50:8080`). Enables the OnlyOffice viewer for PDF, Word, Excel and PowerPoint files. In the Docker image built with `WITH_ONLYOFFICE=1` this is set for you to the bundled Document Server |
+| `ONLYOFFICE_JWT_SECRET` | No | JWT secret of the Document Server. Required when the Document Server has JWT enabled (the default in recent versions). In the bundled setup the entrypoint applies this secret to the Document Server automatically |
+| `PUBLIC_URL` | No | Public base URL of this backend (for example `http://192.168.1.10:3400`). The Document Server uses it to fetch files; without it the backend uses the request's Host header |
 
 \* Set one of `ADMIN_PASSWORD` or `ADMIN_PASSWORD_FILE`.
 
@@ -255,6 +258,33 @@ Optional override:
 ```bash
 MFM_IMAGE=ghcr.io/marcio-af-oliveira/mfilemanager:latest docker compose up -d
 ```
+
+### Bundled ONLYOFFICE (same container)
+
+The compose file builds the image with `WITH_ONLYOFFICE=1`, which installs the ONLYOFFICE
+Document Server inside the MFileManager container itself — no separate Document Server container
+or host is needed. The entrypoint starts PostgreSQL, RabbitMQ, the Document Server services and
+the file manager together, and points the app at the local server automatically. Set
+`ONLYOFFICE_JWT_SECRET` to enable signed communication between the app and the editor.
+
+Notes:
+
+- The image grows by roughly 2.5 GB and the Document Server needs about 2 GB of RAM at runtime.
+- The Document Server listens only inside the container; only port `3400` is exposed.
+- Build without it (`WITH_ONLYOFFICE=0`) for the small image; PDF, DOCX and XLSX still preview with
+  the built-in viewers.
+
+```bash
+docker compose build          # uses WITH_ONLYOFFICE=1 from docker-compose.yml
+docker compose up -d
+```
+
+### Video transcoding
+
+Videos that browsers cannot decode (3gp/H.263, WMV, MPG...) play through server-side transcoding
+with `ffmpeg`. The Docker image ships ffmpeg; on a bare-metal install install it separately
+(`sudo apt install ffmpeg`). Without ffmpeg those videos fall back to the download hint and
+`/api/integrations` reports `transcode.enabled: false`.
 
 See `docker-compose.yml` and `.github/workflows/release-container.yml`.
 

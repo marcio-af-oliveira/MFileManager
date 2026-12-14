@@ -11,6 +11,7 @@ import {
   stat,
   statfs
 } from "node:fs/promises";
+import type { Dirent } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type { ExternalMount, FileSystemEntry, StorageConfig, StorageUsage } from "@mfm/shared";
 import { ensureUnderRoot } from "../utils/pathing.js";
@@ -181,39 +182,73 @@ export class LocalStorageDriver implements StorageDriver {
     const limit = options.limit ?? 100;
     const results: FileSystemEntry[] = [];
 
-    const walk = async (target: string): Promise<void> => {
-      if (results.length >= limit) {
-        return;
+    // On a system disk these trees are pseudo filesystems or huge caches; walking them is slow
+    // and their contents are noise for a file search. Top-level names are only pruned at the
+    // storage root; the deep names (build and package-manager trees) are pruned at any depth.
+    const isSystemDisk =
+      storage.rootPath === "/" || storage.externalMounts.some((mount) => mount.isSystem);
+    const skipAtRoot = isSystemDisk
+      ? new Set(["proc", "sys", "dev", "run", "tmp", "snap", "lost+found", "var"])
+      : null;
+    const skipAnywhere = isSystemDisk
+      ? new Set(["node_modules", ".git", "__pycache__", ".venv", "venv", ".cache", ".npm"])
+      : null;
+
+    // Iterative walk so unreadable directories are skipped instead of failing the search.
+    const stack: string[] = [from];
+    while (stack.length > 0 && results.length < limit) {
+      const target = stack.pop()!;
+      let dirents: Dirent[];
+      try {
+        dirents = await readdir(target, { withFileTypes: true });
+      } catch {
+        continue;
       }
-      const entries = await readdir(target, { withFileTypes: true });
-      for (const entry of entries) {
+      for (const entry of dirents) {
         if (results.length >= limit) {
-          return;
+          break;
         }
-        const full = join(target, entry.name);
         const isFolder = entry.isDirectory();
+        const lowerName = entry.name.toLowerCase();
+        if (isFolder) {
+          const pruned =
+            (skipAnywhere !== null && skipAnywhere.has(lowerName)) ||
+            (skipAtRoot !== null && target === from && skipAtRoot.has(lowerName));
+          if (pruned) {
+            continue;
+          }
+        }
         const matchesType =
           type === "all" || (type === "folders" && isFolder) || (type === "files" && !isFolder);
-
-        if (entry.name.toLowerCase().includes(needle) && matchesType) {
-          const st = await stat(full);
-          results.push({
-            storageId: storage.id,
-            path: relPath(root, full),
-            name: entry.name,
-            type: isFolder ? "folder" : "file",
-            sizeBytes: isFolder ? null : st.size,
-            modifiedAt: st.mtime.toISOString()
-          });
+        if (!lowerName.includes(needle) || !matchesType) {
+          if (isFolder) {
+            stack.push(join(target, entry.name));
+          }
+          continue;
         }
-
+        const full = join(target, entry.name);
+        let sizeBytes: number | null = null;
+        let modifiedAt: string | undefined;
+        try {
+          const st = await stat(full);
+          sizeBytes = isFolder ? null : st.size;
+          modifiedAt = st.mtime.toISOString();
+        } catch {
+          // The entry vanished or is unreadable; still report it by name.
+        }
+        results.push({
+          storageId: storage.id,
+          path: relPath(root, full),
+          name: entry.name,
+          type: isFolder ? "folder" : "file",
+          sizeBytes,
+          modifiedAt
+        });
         if (isFolder) {
-          await walk(full);
+          stack.push(full);
         }
       }
-    };
-
-    await walk(from);
+    }
     return results;
   }
 

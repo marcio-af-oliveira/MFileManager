@@ -95,6 +95,14 @@ export const ArchiveIcon: FC<IconProps> = (props) => (
   </IconBase>
 );
 
+export const ZipIcon: FC<IconProps> = (props) => (
+  <IconBase {...props}>
+    <path d="M7 3h10v18H7z" />
+    <path d="M12 3v4M12 9v2M12 13v2M12 17v2" />
+    <path d="M9.5 21v-3h5v3" />
+  </IconBase>
+);
+
 export const ValidateIcon: FC<IconProps> = (props) => (
   <IconBase {...props}>
     <circle cx="12" cy="12" r="9" />

@@ -10,6 +10,7 @@ interface TopBarProps {
   setSearchScope: (value: string) => void;
   storages: StorageConfig[];
   results: SearchResult[];
+  searching: boolean;
   onResultClick: (result: SearchResult) => void;
   tasksCount: number;
   onToggleTasks: () => void;
@@ -22,6 +23,7 @@ export const TopBar = ({
   setSearchScope,
   storages,
   results,
+  searching,
   onResultClick,
   tasksCount,
   onToggleTasks
@@ -80,6 +82,12 @@ export const TopBar = ({
       </button>
     </div>
 
+    {query && searching && results.length === 0 ? (
+      <div className="ui-panel ui-border absolute left-2 right-2 top-full z-20 mt-1 rounded-2xl border px-3 py-2 shadow-pop">
+        <p className="ui-muted text-sm">Searching...</p>
+      </div>
+    ) : null}
+
     {query && results.length > 0 ? (
       <div className="ui-panel ui-border absolute left-2 right-2 top-full z-20 mt-1 max-h-80 overflow-auto rounded-2xl border shadow-pop">
         {results.map((result) => (
@@ -108,6 +116,7 @@ export const TopBar = ({
             <span className="text-xs text-muted">{formatBytes(result.entry.sizeBytes)}</span>
           </button>
         ))}
+        {searching ? <p className="ui-muted px-3 py-2 text-xs">Searching other storages...</p> : null}
       </div>
     ) : null}
   </header>

@@ -6,27 +6,27 @@
  */
 :root {
   color-scheme: dark;
-  --bg: #1c2026;
-  --surface: #232830;
-  --surface-elevated: #2b313a;
-  --overlay: #0b0d10a6;
-  --shadow: #00000066;
-  --border: #7d8591;
-  --border-strong: #939ba6;
-  --text: #d6dae0;
-  --text-muted: #9aa2ad;
+  --bg: #0b0f17;
+  --surface: #111726;
+  --surface-elevated: #1a2233;
+  --overlay: #050810b3;
+  --shadow: #00000080;
+  --border: #5a75a8;
+  --border-strong: #7d9bd4;
+  --text: #e8edf7;
+  --text-muted: #93a4c3;
   --primary: #4d8df0;
   --primary-contrast: #1c2026;
-  --link: #c9d1dc;
+  --link: #9ec1ff;
   --success: #7fd9a0;
   --warning: #e5c07b;
   --danger: #f19a9a;
   --info: #7dd3e0;
-  --selection-bg: #374050;
+  --selection-bg: #1c2a47;
   --selection-border: #4d8df0;
   --focus-ring: #7fb1f5;
   --accent: #2b6ce6;
   --accent-contrast: #ffffff;
-  --scrollbar-thumb: #4a5260;
-  --scrollbar-track: #232830;
+  --scrollbar-thumb: #2c3a58;
+  --scrollbar-track: #0d1220;
 }

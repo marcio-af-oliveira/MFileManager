@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import type { DetailsColumn, FileSystemEntry, GroupBy, SortDir, SortKey, ViewMode } from "@mfm/shared";
 import { formatBytes } from "../../lib/format";
+import { isArchiveName } from "../../lib/file-kind";
 import type { EntryGroup } from "../../lib/listing";
 import type { OpenMode, SelectMode } from "../../lib/selection";
 import { isZoomableMode } from "../../lib/views";
@@ -29,6 +30,8 @@ interface ExplorerTableProps {
   onClearSelection: () => void;
   onPinFolder: (entry: FileSystemEntry) => void;
   onDelete: (entry: FileSystemEntry) => void;
+  onCompress: (entry: FileSystemEntry, mode: "here" | "to") => void;
+  onExtract: (entry: FileSystemEntry, mode: "here" | "to") => void;
   unavailableSizeKeys: Set<string>;
   sortKey: SortKey;
   sortDir: SortDir;
@@ -97,6 +100,8 @@ export const ExplorerTable = ({
   onClearSelection,
   onPinFolder,
   onDelete,
+  onCompress,
+  onExtract,
   unavailableSizeKeys,
   sortKey,
   sortDir,
@@ -414,24 +419,52 @@ export const ExplorerTable = ({
         id: "open",
         label: "Open",
         onClick: () => onOpen(contextEntry)
-      },
-      {
-        id: "delete",
-        label: "Delete",
-        onClick: () => onDelete(contextEntry)
       }
     ];
 
     if (contextEntry.type === "folder") {
-      actions.splice(1, 0, {
+      actions.push({
         id: "pin",
         label: "Pin folder",
         onClick: () => onPinFolder(contextEntry)
       });
     }
 
+    if (contextEntry.type === "file" && isArchiveName(contextEntry.name)) {
+      actions.push(
+        {
+          id: "extract-here",
+          label: "Extract here",
+          onClick: () => onExtract(contextEntry, "here")
+        },
+        {
+          id: "extract-to",
+          label: "Extract to...",
+          onClick: () => onExtract(contextEntry, "to")
+        }
+      );
+    }
+
+    actions.push(
+      {
+        id: "compress-here",
+        label: "Compress here",
+        onClick: () => onCompress(contextEntry, "here")
+      },
+      {
+        id: "compress-to",
+        label: "Compress to...",
+        onClick: () => onCompress(contextEntry, "to")
+      },
+      {
+        id: "delete",
+        label: "Delete",
+        onClick: () => onDelete(contextEntry)
+      }
+    );
+
     return actions;
-  }, [actionsBusy, contextEntry, onDelete, onOpen, onPinFolder]);
+  }, [actionsBusy, contextEntry, onCompress, onDelete, onExtract, onOpen, onPinFolder]);
 
   const showColumn = (column: DetailsColumn): boolean => !hiddenColumns.includes(column);
   // Gutter, name, the visible optional columns, and actions.

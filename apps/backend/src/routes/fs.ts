@@ -1,5 +1,5 @@
-import { basename } from "node:path";
-import { execFile } from "node:child_process";
+import { basename, join } from "node:path";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
@@ -8,8 +8,11 @@ import type { FileSystemEntry, StorageConfig } from "@mfm/shared";
 import type { AppContext } from "../app-context.js";
 import { toDriverError } from "../drivers/driver-error.js";
 import { LocalStorageDriver } from "../drivers/local-storage-driver.js";
-import type { StorageDriver } from "../drivers/storage-driver.js";
+import { asArchiveCapable, type StorageDriver } from "../drivers/storage-driver.js";
 import { parseByteRange } from "../utils/byte-range.js";
+import { clampPercent, nowIso } from "../utils/format.js";
+import type { ArchiveJob } from "../drivers/storage-driver.js";
+import type { TaskItem } from "@mfm/shared";
 
 const execFileAsync = promisify(execFile);
 
@@ -67,7 +70,7 @@ const contentDisposition = (kind: "attachment" | "inline", name: string): string
   return `${kind}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
 };
 
-const isArchivePath = (path: string): boolean =>
+export const isArchivePath = (path: string): boolean =>
   /\.(zip|7z|rar|tar|tgz|tar\.gz|tbz2|tar\.bz2|txz|tar\.xz|gz|bz2|xz)$/i.test(path);
 
 const mustLocalDriver = (ctx: AppContext, storageId: string): { storage: StorageConfig; driver: LocalStorageDriver } => {
@@ -76,6 +79,50 @@ const mustLocalDriver = (ctx: AppContext, storageId: string): { storage: Storage
     throw new Error("Operation currently implemented for local driver only");
   }
   return { storage, driver: ctx.drivers.getLocalDriver() };
+};
+
+const ARCHIVE_POLL_MS = 1000;
+
+// trackArchiveJob polls an agent-side compress/extract job and mirrors its byte progress into the
+// task shown in the action view, with speed and ETA like the transfer tasks. A few consecutive poll
+// errors are tolerated before the task is failed, so a blip does not kill a long job.
+const trackArchiveJob = async (ctx: AppContext, task: TaskItem, job: ArchiveJob): Promise<void> => {
+  const startedAt = Date.now();
+  let consecutiveErrors = 0;
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, ARCHIVE_POLL_MS));
+    let status;
+    try {
+      status = await job.poll();
+      consecutiveErrors = 0;
+    } catch {
+      consecutiveErrors += 1;
+      if (consecutiveErrors >= 5) {
+        throw new Error("Lost contact with the storage agent while tracking the archive job");
+      }
+      continue;
+    }
+
+    task.progress.totalBytes = status.totalBytes;
+    task.progress.bytesTransferred = status.processedBytes;
+    const elapsedSeconds = (Date.now() - startedAt) / 1000;
+    task.progress.speedBytesPerSec = elapsedSeconds > 0 ? status.processedBytes / elapsedSeconds : 0;
+    const remaining = status.totalBytes - status.processedBytes;
+    task.progress.etaSeconds =
+      task.progress.speedBytesPerSec > 0 && remaining > 0 ? Math.ceil(remaining / task.progress.speedBytesPerSec) : null;
+    if (status.totalBytes > 0) {
+      task.progress.percent = clampPercent((status.processedBytes / status.totalBytes) * 100);
+    }
+    task.updatedAt = nowIso();
+    ctx.taskManager.touch(task);
+
+    if (status.status === "completed") {
+      return;
+    }
+    if (status.status === "failed") {
+      throw new Error(status.error ?? "Archive job failed on the storage agent");
+    }
+  }
 };
 
 const collectFilesRecursively = async (
@@ -366,28 +413,137 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
       return reply.status(400).send({ ok: false, error: "Selected file is not a supported archive" });
     }
 
+    const storage = ctx.storageService.mustFind(body.storageId);
+    const driver = ctx.drivers.resolve(storage);
+    const archiveDriver = asArchiveCapable(driver);
+    if (!archiveDriver && storage.provider !== "local") {
+      return reply.status(400).send({ ok: false, error: "Extraction is supported on local and agent storages only" });
+    }
+
     const task = ctx.taskManager.createTask("extract", `Extract ${body.archivePath} -> ${body.destinationPath}`, body.archivePath, body.destinationPath);
     task.status = "running";
     ctx.taskManager.touch(task);
 
     void (async () => {
       try {
-        const { storage, driver } = mustLocalDriver(ctx, body.storageId!);
-        const archiveAbs = driver.resolvePath(storage, body.archivePath!);
-        const destinationAbs = driver.resolvePath(storage, body.destinationPath!);
+        if (archiveDriver) {
+          // The agent unpacks the archive on the storage itself, with zip-slip protection.
+          const job = await archiveDriver.extract(storage, body.archivePath!, body.destinationPath!);
+          await trackArchiveJob(ctx, task, job);
+        } else {
+          const local = mustLocalDriver(ctx, body.storageId!);
+          const archiveAbs = local.driver.resolvePath(local.storage, body.archivePath!);
+          const destinationAbs = local.driver.resolvePath(local.storage, body.destinationPath!);
 
-        await (await import("node:fs/promises")).mkdir(destinationAbs, { recursive: true });
+          await (await import("node:fs/promises")).mkdir(destinationAbs, { recursive: true });
 
-        // Use 7z for broad archive support (zip/7z/rar/tar/gz/bz2/xz and others supported by p7zip).
-        await execFileAsync("7z", ["x", "-y", `-o${destinationAbs}`, archiveAbs], {
-          maxBuffer: 10 * 1024 * 1024
-        });
+          // Use 7z for broad archive support (zip/7z/rar/tar/gz/bz2/xz and others supported by p7zip).
+          await execFileAsync("7z", ["x", "-y", `-o${destinationAbs}`, archiveAbs], {
+            maxBuffer: 10 * 1024 * 1024
+          });
+        }
 
         task.status = "completed";
         task.progress.percent = 100;
         task.updatedAt = new Date().toISOString();
         ctx.taskManager.touch(task);
         ctx.folderSizeCache.invalidate(body.storageId!, body.destinationPath!);
+        await ctx.persist();
+      } catch (error) {
+        task.status = "failed";
+        task.errorLog = error instanceof Error ? error.message : String(error);
+        ctx.taskManager.touch(task);
+      }
+    })();
+
+    return { ok: true, data: task };
+  });
+
+  app.post("/api/fs/compress", async (request, reply) => {
+    const body = request.body as { storageId?: string; paths?: string[]; name?: string; destinationDir?: string };
+    if (!body.storageId || !Array.isArray(body.paths) || body.paths.length === 0) {
+      return reply.status(400).send({ ok: false, error: "storageId and paths are required" });
+    }
+
+    const storage = ctx.storageService.mustFind(body.storageId);
+    const driver = ctx.drivers.resolve(storage);
+
+    const parentOf = (path: string): string => {
+      const normalized = path.replace(/\/+$/, "");
+      const index = normalized.lastIndexOf("/");
+      return index <= 0 ? "/" : normalized.slice(0, index);
+    };
+
+    // Without an explicit destination the archive lands next to the first selected item.
+    const destinationDir = body.destinationDir?.trim() ? body.destinationDir.trim() : parentOf(body.paths[0]!);
+    const baseName = (body.name?.trim() || (body.paths.length === 1 ? basename(body.paths[0]!) : "Archive"))
+      .replace(/\.zip$/i, "");
+    // 7z-style tools would merge into an existing zip; pick the next free name instead.
+    const existingNames = new Set((await driver.list(storage, destinationDir)).map((entry) => entry.name));
+    let destinationName = `${baseName}.zip`;
+    for (let i = 1; existingNames.has(destinationName); i += 1) {
+      destinationName = `${baseName}-${i}.zip`;
+    }
+    const destinationPath = join(destinationDir, destinationName);
+    const archiveDriver = asArchiveCapable(driver);
+
+    const task = ctx.taskManager.createTask(
+      "zip",
+      `Compress ${body.paths.length} item(s) -> ${destinationName}`,
+      body.paths[0]!,
+      destinationPath
+    );
+    task.status = "running";
+    ctx.taskManager.touch(task);
+
+    void (async () => {
+      try {
+        if (archiveDriver) {
+          // The agent builds the archive on the storage itself, so file data never transits the backend.
+          const job = await archiveDriver.compress(storage, body.paths!, destinationPath);
+          await trackArchiveJob(ctx, task, job);
+        } else {
+          // With several sources, each keeps its own name at the zip root to avoid filename collisions.
+          const files: Array<{ sourcePath: string; archivePath: string }> = [];
+          for (const path of body.paths!) {
+            const prefix = body.paths!.length > 1 ? basename(path) : "";
+            // list() only works on folders, so check the parent listing to spot plain file sources.
+            const name = basename(path.replace(/\/+$/, ""));
+            const entry = (await driver.list(storage, parentOf(path))).find((item) => item.name === name);
+            if (entry && entry.type === "file") {
+              files.push({ sourcePath: entry.path, archivePath: prefix ? `${prefix}/${entry.name}` : entry.name });
+            } else {
+              files.push(...(await collectFilesRecursively(storage, driver, path, new Set(), prefix)));
+            }
+          }
+
+          // The archive is built in memory so any driver can store the result through upload().
+          const chunks: Array<Buffer> = [];
+          const archive = archiver("zip", { zlib: { level: 9 } });
+          archive.on("data", (chunk: Buffer) => chunks.push(chunk));
+          const finished = new Promise<void>((resolve, reject) => {
+            archive.on("end", () => resolve());
+            archive.on("error", (error: unknown) => reject(error));
+          });
+
+          for (const [index, file] of files.entries()) {
+            const data = await driver.download(storage, file.sourcePath);
+            archive.append(data, { name: file.archivePath });
+            task.progress.percent = Math.round(((index + 1) / files.length) * 100);
+            task.updatedAt = new Date().toISOString();
+            ctx.taskManager.touch(task);
+          }
+          await archive.finalize();
+          await finished;
+
+          await driver.upload(storage, destinationDir, [{ filename: destinationName, data: Buffer.concat(chunks) }]);
+        }
+
+        task.status = "completed";
+        task.progress.percent = 100;
+        task.updatedAt = new Date().toISOString();
+        ctx.taskManager.touch(task);
+        ctx.folderSizeCache.invalidate(body.storageId!, destinationDir);
         await ctx.persist();
       } catch (error) {
         task.status = "failed";
@@ -506,4 +662,95 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     archive.finalize();
     return reply.send(archive);
   });
+
+  // Browsers cannot decode every video codec (3gp/H.263, wmv, avi...): the player shows black with
+  // sound or refuses the file. This route pipes the file through ffmpeg into a fragmented MP4 that
+  // the player can start before the transcode finishes. It needs ffmpeg on the host.
+  app.get("/api/fs/transcode", async (request, reply) => {
+    const query = request.query as { storageId?: string; path?: string };
+    if (!query.storageId || !query.path) {
+      return reply.status(400).send({ ok: false, error: "storageId and path required" });
+    }
+    if (!(await ffmpegAvailable())) {
+      return reply.status(501).send({ ok: false, error: "Server-side transcoding needs ffmpeg installed on the host" });
+    }
+
+    const storage = ctx.storageService.mustFind(query.storageId);
+    const driver = ctx.drivers.resolve(storage);
+    let data: Buffer;
+    try {
+      data = await driver.download(storage, query.path);
+    } catch (error) {
+      const mapped = toDriverError(error);
+      return reply.status(502).send({ ok: false, error: mapped.message, code: mapped.code });
+    }
+
+    const asciiName = query.path.replace(/[^A-Za-z0-9._-]/g, "_").replace(/"/g, "");
+    reply.raw.writeHead(200, {
+      "Content-Type": "video/mp4",
+      "Content-Disposition": `inline; filename="${asciiName}.mp4"`,
+      "Cache-Control": "no-store"
+    });
+
+    const ffmpeg = spawn(
+      "ffmpeg",
+      [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        "pipe:0",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        // A fragmented MP4 can start playing while ffmpeg is still encoding.
+        "-movflags",
+        "frag_keyframe+empty_moov+default_base_moof",
+        "-f",
+        "mp4",
+        "pipe:1"
+      ],
+      { stdio: ["pipe", "pipe", "pipe"] }
+    );
+
+    let stderrTail = "";
+    ffmpeg.stderr.on("data", (chunk: Buffer) => {
+      stderrTail = `${stderrTail}${chunk.toString()}`.slice(-2000);
+    });
+    // The player aborts the request when it has enough data or on seek; stop encoding then.
+    reply.raw.on("close", () => {
+      ffmpeg.kill("SIGKILL");
+    });
+    // EPIPE when ffmpeg dies before reading the whole file; the close handler above reports it.
+    ffmpeg.stdin.on("error", () => {});
+    ffmpeg.stdout.pipe(reply.raw);
+    ffmpeg.stdin.end(data);
+
+    await new Promise<void>((resolve) => {
+      ffmpeg.on("close", () => resolve());
+    });
+    if (stderrTail.length > 0) {
+      request.log.warn({ path: query.path, stderr: stderrTail }, "ffmpeg transcode reported errors");
+    }
+    return reply;
+  });
+};
+
+// Checked once per process: ffmpeg is optional, so the player only offers transcoding when it exists.
+let ffmpegCheck: Promise<boolean> | null = null;
+export const ffmpegAvailable = (): Promise<boolean> => {
+  if (ffmpegCheck === null) {
+    ffmpegCheck = execFileAsync("ffmpeg", ["-version"]).then(
+      () => true,
+      () => false
+    );
+  }
+  return ffmpegCheck;
 };

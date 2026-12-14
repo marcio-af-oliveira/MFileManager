@@ -18,11 +18,13 @@ import {
   authLogin,
   authLogout,
   authMe,
+  compressEntries,
   createStorage,
   deleteStorage,
   deleteStoragePin,
   extractArchive,
   fetchTasks,
+  fetchIntegrations,
   listEntries,
   reorderStorages,
   listStorageDrivers,
@@ -52,16 +54,19 @@ import {
   MoveIcon,
   PinIcon,
   RefreshIcon,
+  SearchIcon,
   SquareCheckIcon,
   TrashIcon,
   UploadIcon,
-  ValidateIcon
+  ValidateIcon,
+  ZipIcon
 } from "./components/icons/AppIcons";
 import { ConfirmDialog } from "./components/ui/ConfirmDialog";
 import { BaseModal } from "./components/ui/BaseModal";
 import { TasksZone } from "./components/layout/TasksZone";
 import { AccentContour } from "./components/ui/AccentContour";
 import { t } from "./lib/i18n";
+import { isArchiveName } from "./lib/file-kind";
 import { applySelection, readOpenMode, writeOpenMode, type OpenMode } from "./lib/selection";
 import {
   DEFAULT_VIEW_MODE,
@@ -81,6 +86,7 @@ import { detectTemplate, templateView, type TemplateId } from "./lib/templates";
 import { AddStorageWizard } from "./components/ui/AddStorageWizard";
 import { EditStorageDialog } from "./components/ui/EditStorageDialog";
 import { BulkTransferDialog } from "./components/ui/BulkTransferDialog";
+import { FolderPickerDialog } from "./components/ui/FolderPickerDialog";
 import { PromptDialog } from "./components/ui/PromptDialog";
 import { ToastStack } from "./components/ui/ToastStack";
 import { documentTitle, sanitizeRestoredTitle } from "./lib/tabs";
@@ -106,7 +112,11 @@ interface BulkTransferRequest {
 interface ExtractArchiveRequest {
   storageId: string;
   archivePath: string;
-  destinationPath: string;
+}
+
+interface CompressRequest {
+  storageId: string;
+  paths: string[];
 }
 
 interface PersistedWorkspaceState {
@@ -131,6 +141,7 @@ const createTab = (storageId: string): TabState => ({
 export const App = (): JSX.Element => {
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState<string | null>(null);
+  const [onlyOfficeEnabled, setOnlyOfficeEnabled] = useState(false);
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
@@ -149,6 +160,7 @@ export const App = (): JSX.Element => {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchScope, setSearchScope] = useState("all");
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [searchScopesPending, setSearchScopesPending] = useState<Set<string>>(() => new Set());
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [tasksOpen, setTasksOpen] = useState(
     () => localStorage.getItem("mfm_tasks_open") === "true"
@@ -165,14 +177,16 @@ export const App = (): JSX.Element => {
   const [showPinFolderPrompt, setShowPinFolderPrompt] = useState(false);
   const [bulkDeleteTargets, setBulkDeleteTargets] = useState<FileSystemEntry[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const [folderFilter, setFolderFilter] = useState("");
   const [bulkTransferRequest, setBulkTransferRequest] = useState<BulkTransferRequest | null>(null);
   const [extractArchiveRequest, setExtractArchiveRequest] = useState<ExtractArchiveRequest | null>(null);
+  const [compressRequest, setCompressRequest] = useState<CompressRequest | null>(null);
   const [activeActionCount, setActiveActionCount] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const hasRestoredWorkspace = useRef(false);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
-  const debouncedSearch = useDebouncedValue(searchQuery, 280);
+  const debouncedSearch = useDebouncedValue(searchQuery, 180);
 
   const activeTab = useMemo(() => tabs.find((tab) => tab.id === activeTabId) ?? null, [tabs, activeTabId]);
 
@@ -195,16 +209,19 @@ export const App = (): JSX.Element => {
     if (entry.type !== "file") {
       return null;
     }
-    return /\.(zip|7z|rar|tar|tgz|tar\.gz|tbz2|tar\.bz2|txz|tar\.xz|gz|bz2|xz)$/i.test(entry.name) ? entry : null;
+    return isArchiveName(entry.name) ? entry : null;
   }, [selectedEntries]);
   const sortKey: SortKey = activeTab?.sortKey ?? "name";
   const sortDir: SortDir = activeTab?.sortDir ?? "asc";
   const groupBy: GroupBy = activeTab?.groupBy ?? "none";
   const hiddenColumns: DetailsColumn[] = activeTab?.hiddenColumns ?? [];
-  const groupedEntries = useMemo(
-    () => groupEntries(sortEntries(entries, sortKey, sortDir), groupBy),
-    [entries, sortKey, sortDir, groupBy]
-  );
+  const groupedEntries = useMemo(() => {
+    const needle = folderFilter.trim().toLowerCase();
+    const visible = needle
+      ? entries.filter((entry) => entry.name.toLowerCase().includes(needle))
+      : entries;
+    return groupEntries(sortEntries(visible, sortKey, sortDir), groupBy);
+  }, [entries, sortKey, sortDir, groupBy, folderFilter]);
   // Items in collapsed groups are hidden, so they are not selected by Select All or Ctrl+A.
   const visibleEntries = useMemo(
     () => groupedEntries.flatMap((group) => (collapsedGroups.has(group.id) ? [] : group.items)),
@@ -372,6 +389,13 @@ export const App = (): JSX.Element => {
     }
     void refreshStorages();
     void fetchTasks().then(setTasks);
+    void fetchIntegrations()
+      .then((integrations) => {
+        setOnlyOfficeEnabled(integrations.onlyoffice.enabled);
+      })
+      .catch(() => {
+        setOnlyOfficeEnabled(false);
+      });
     setDriversLoading(true);
     void listStorageDrivers()
       .then(setDrivers)
@@ -444,6 +468,7 @@ export const App = (): JSX.Element => {
 
   useEffect(() => {
     setCollapsedGroups(new Set());
+    setFolderFilter("");
   }, [activeStorageId, activePath]);
 
   // Saves the whole layout of the active folder (mode, zoom, sort, group, columns) and applies it to the tab.
@@ -539,16 +564,35 @@ export const App = (): JSX.Element => {
     }
     if (!debouncedSearch.trim()) {
       setSearchResults([]);
+      setSearchScopesPending(new Set());
       return;
     }
 
+    // Query each storage separately so fast storages show results while slow remote ones still run.
     const controller = new AbortController();
-    void searchEntries(debouncedSearch, searchScope, controller.signal).then(setSearchResults).catch(() => {
-      setSearchResults([]);
-    });
+    const scopes = searchScope === "all" ? storages.map((storage) => storage.id) : [searchScope];
+    setSearchResults([]);
+    setSearchScopesPending(new Set(scopes));
+    const settle = (scopeId: string, results: SearchResult[]) => {
+      if (controller.signal.aborted) {
+        return;
+      }
+      setSearchScopesPending((current) => {
+        const next = new Set(current);
+        next.delete(scopeId);
+        return next;
+      });
+      setSearchResults((current) => [...current.filter((result) => result.storageId !== scopeId), ...results]);
+    };
+
+    for (const scopeId of scopes) {
+      void searchEntries(debouncedSearch, scopeId, controller.signal)
+        .then((results) => settle(scopeId, results))
+        .catch(() => settle(scopeId, []));
+    }
 
     return () => controller.abort();
-  }, [debouncedSearch, searchScope, currentUser]);
+  }, [debouncedSearch, searchScope, currentUser, storages]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -820,6 +864,22 @@ export const App = (): JSX.Element => {
           </button>
         </div>
       </div>
+      <TopBar
+        query={searchQuery}
+        setQuery={setSearchQuery}
+        searchScope={searchScope}
+        setSearchScope={setSearchScope}
+        storages={storages}
+        results={searchResults}
+        searching={searchScopesPending.size > 0}
+        tasksCount={nonCompletedTasks.length}
+        onToggleTasks={() => setTasksOpen((value) => !value)}
+        onResultClick={(result) => {
+          navigate(result.storageId, result.entry.type === "folder" ? result.entry.path : result.entry.path.split("/").slice(0, -1).join("/") || "/");
+          setSearchQuery("");
+        }}
+      />
+
       <TabBar
         tabs={tabs}
         activeTabId={activeTabId}
@@ -857,21 +917,6 @@ export const App = (): JSX.Element => {
         onRename={(tabId, title) =>
           setTabs((current) => current.map((tab) => (tab.id === tabId ? { ...tab, title: title ?? undefined } : tab)))
         }
-      />
-
-      <TopBar
-        query={searchQuery}
-        setQuery={setSearchQuery}
-        searchScope={searchScope}
-        setSearchScope={setSearchScope}
-        storages={storages}
-        results={searchResults}
-        tasksCount={nonCompletedTasks.length}
-        onToggleTasks={() => setTasksOpen((value) => !value)}
-        onResultClick={(result) => {
-          navigate(result.storageId, result.entry.type === "folder" ? result.entry.path : result.entry.path.split("/").slice(0, -1).join("/") || "/");
-          setSearchQuery("");
-        }}
       />
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
@@ -965,6 +1010,16 @@ export const App = (): JSX.Element => {
                   #{activeActionCount}
                 </span>
               ) : null}
+              <label className="ui-input inline-flex items-center gap-1 rounded-md px-2 py-1">
+                <SearchIcon className="h-4 w-4 text-muted" />
+                <input
+                  type="search"
+                  value={folderFilter}
+                  onChange={(event) => setFolderFilter(event.target.value)}
+                  placeholder="Filter current folder"
+                  className="w-40 bg-transparent text-sm outline-none"
+                />
+              </label>
               <ToolbarGroup label="Navigation">
                 <ToolbarButton
                   label="Refresh"
@@ -1023,11 +1078,32 @@ export const App = (): JSX.Element => {
                     }
                     setExtractArchiveRequest({
                       storageId: selectedArchive.storageId,
-                      archivePath: selectedArchive.path,
-                      destinationPath: activeTab?.currentPath ?? "/"
+                      archivePath: selectedArchive.path
                     });
                   }}
                   disabled={!selectedArchive || activeActionCount > 0}
+                />
+                <ToolbarButton
+                  label="Compress Selected"
+                  icon={ZipIcon}
+                  count={selectedEntries.length}
+                  onClick={() => {
+                    if (!activeTab || selectedEntries.length === 0) {
+                      return;
+                    }
+                    void executeAction(async () => {
+                      await compressEntries(
+                        activeTab.storageId,
+                        selectedEntries.map((entry) => entry.path)
+                      );
+                      await loadEntries();
+                      setTasksOpen(true);
+                    }, {
+                      successMessage: `Compressing ${selectedEntries.length} item(s)`,
+                      errorMessage: "Failed to compress selection"
+                    });
+                  }}
+                  disabled={selectedEntries.length === 0 || activeActionCount > 0}
                 />
                 <ToolbarButton
                   label="Validate Sizes"
@@ -1234,6 +1310,37 @@ export const App = (): JSX.Element => {
               });
             }}
             onDelete={(entry) => setDeleteTarget(entry)}
+            onExtract={(entry, mode) => {
+              if (mode === "to") {
+                setExtractArchiveRequest({
+                  storageId: entry.storageId,
+                  archivePath: entry.path
+                });
+                return;
+              }
+              void executeAction(async () => {
+                await extractArchive(entry.storageId, entry.path, parentPath(entry.path));
+                await loadEntries();
+                setTasksOpen(true);
+              }, {
+                successMessage: `Extracting ${entry.name}`,
+                errorMessage: `Failed to extract ${entry.name}`
+              });
+            }}
+            onCompress={(entry, mode) => {
+              if (mode === "to") {
+                setCompressRequest({ storageId: entry.storageId, paths: [entry.path] });
+                return;
+              }
+              void executeAction(async () => {
+                await compressEntries(entry.storageId, [entry.path]);
+                await loadEntries();
+                setTasksOpen(true);
+              }, {
+                successMessage: `Compressing ${entry.name}`,
+                errorMessage: `Failed to compress ${entry.name}`
+              });
+            }}
           />
         </main>
       </div>
@@ -1285,6 +1392,7 @@ export const App = (): JSX.Element => {
         target={previewTarget}
         onClose={() => setPreviewTarget(null)}
         onSaved={() => void loadEntries()}
+        onlyOfficeEnabled={onlyOfficeEnabled}
       />
 
       <BaseModal title="Settings" open={settingsOpen} onClose={() => setSettingsOpen(false)}>
@@ -1532,13 +1640,16 @@ export const App = (): JSX.Element => {
         }}
       />
 
-      <PromptDialog
+      <FolderPickerDialog
         open={Boolean(extractArchiveRequest)}
-        title="Extract archive"
-        label="Destination path"
-        placeholder="/target/path"
-        initialValue={extractArchiveRequest?.destinationPath ?? activeTab?.currentPath ?? "/"}
+        title="Extract archive to..."
         confirmLabel="Extract"
+        storage={storages.find((storage) => storage.id === extractArchiveRequest?.storageId)}
+        initialPath={
+          extractArchiveRequest
+            ? parentPath(extractArchiveRequest.archivePath)
+            : activeTab?.currentPath ?? "/"
+        }
         onClose={() => setExtractArchiveRequest(null)}
         onConfirm={async (destinationPath) => {
           if (!extractArchiveRequest) {
@@ -1558,6 +1669,40 @@ export const App = (): JSX.Element => {
             rethrow: true
           });
           setExtractArchiveRequest(null);
+        }}
+      />
+
+      <FolderPickerDialog
+        open={Boolean(compressRequest)}
+        title="Compress to..."
+        confirmLabel="Compress"
+        storage={storages.find((storage) => storage.id === compressRequest?.storageId)}
+        initialPath={
+          compressRequest
+            ? parentPath(compressRequest.paths[0] ?? "/")
+            : activeTab?.currentPath ?? "/"
+        }
+        nameLabel="Archive name"
+        initialName={
+          compressRequest && compressRequest.paths.length === 1
+            ? (compressRequest.paths[0] ?? "").replace(/\/+$/, "").split("/").pop() ?? ""
+            : ""
+        }
+        onClose={() => setCompressRequest(null)}
+        onConfirm={async (destinationPath, name) => {
+          if (!compressRequest) {
+            return;
+          }
+          await executeAction(async () => {
+            await compressEntries(compressRequest.storageId, compressRequest.paths, name, destinationPath);
+            await loadEntries();
+            setTasksOpen(true);
+          }, {
+            successMessage: "Compression queued",
+            errorMessage: "Failed to compress",
+            rethrow: true
+          });
+          setCompressRequest(null);
         }}
       />
 

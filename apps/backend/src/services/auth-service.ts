@@ -26,6 +26,11 @@ export class AuthService {
     this.sessionSecret = this.resolveSessionSecret();
   }
 
+  // Stable across restarts (env or persisted file), so HMAC links survive reboots.
+  getSecret(): string {
+    return this.sessionSecret;
+  }
+
   private resolveSessionSecret(): string {
     if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length > 0) {
       return process.env.SESSION_SECRET.trim();

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/marcio-af-oliveira/mfilemanager/agent/internal/discovery"
 	"github.com/marcio-af-oliveira/mfilemanager/agent/internal/fsops"
@@ -25,6 +26,8 @@ const (
 	maxJSONBody        = 64 << 10
 	defaultSearchLimit = 100
 	maxSearchLimit     = 1000
+	// Completed jobs are kept briefly so a late poll still finds them.
+	maxFinishedJobs = 100
 )
 
 type server struct {
@@ -32,6 +35,20 @@ type server struct {
 	readMounts func() ([]discovery.Drive, error)
 	tokenHash  [sha256.Size]byte
 	version    string
+
+	jobsMu  sync.Mutex
+	jobs    map[string]*archiveJob
+	jobSeq  uint64
+}
+
+// archiveJob tracks a compress or extract running on the agent. totalBytes is measured from the
+// sources (compress) or the archive headers (extract), so the app can show a percentage.
+type archiveJob struct {
+	id            string
+	status        string // running, completed, failed
+	processedByte int64
+	totalBytes    int64
+	errMessage    string
 }
 
 // New returns the API handler for the given configured roots. The token must be at least MinTokenLength characters.
@@ -45,7 +62,7 @@ func newServer(roots []fsops.Root, readMounts func() ([]discovery.Drive, error),
 		return nil, fmt.Errorf("token must be at least %d characters; generate one with: openssl rand -hex 32", MinTokenLength)
 	}
 
-	s := &server{roots: roots, readMounts: readMounts, tokenHash: sha256.Sum256([]byte(token)), version: version}
+	s := &server{roots: roots, readMounts: readMounts, tokenHash: sha256.Sum256([]byte(token)), version: version, jobs: make(map[string]*archiveJob)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /v1/drives", s.drives)
@@ -56,6 +73,9 @@ func newServer(roots []fsops.Root, readMounts func() ([]discovery.Drive, error),
 	mux.HandleFunc("DELETE /v1/fs/remove", s.remove)
 	mux.HandleFunc("POST /v1/fs/copy", s.copy)
 	mux.HandleFunc("POST /v1/fs/move", s.move)
+	mux.HandleFunc("POST /v1/fs/compress", s.compress)
+	mux.HandleFunc("POST /v1/fs/extract", s.extract)
+	mux.HandleFunc("GET /v1/fs/jobs", s.jobStatus)
 	mux.HandleFunc("GET /v1/fs/size", s.size)
 	mux.HandleFunc("GET /v1/fs/search", s.search)
 	mux.HandleFunc("GET /v1/fs/usage", s.usage)
@@ -376,6 +396,140 @@ func (s *server) move(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// decodeJSON decodes a request body into value, rejecting unknown fields.
+func decodeJSON[T any](w http.ResponseWriter, r *http.Request) (T, error) {
+	var value T
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&value); err != nil {
+		return value, badRequest("INVALID_REQUEST", "body is not valid JSON for this endpoint")
+	}
+	return value, nil
+}
+
+// startArchiveJob registers a job and runs work in the background, updating the job as
+// onProgress fires. The caller responds with the job id immediately.
+func (s *server) startArchiveJob(work func(onProgress func(done, total int64)) error) *archiveJob {
+	s.jobsMu.Lock()
+	defer s.jobsMu.Unlock()
+	s.jobSeq++
+	job := &archiveJob{id: fmt.Sprintf("job-%d", s.jobSeq), status: "running"}
+	s.jobs[job.id] = job
+	s.pruneJobsLocked()
+
+	go func() {
+		err := work(func(done, total int64) {
+			s.jobsMu.Lock()
+			job.processedByte, job.totalBytes = done, total
+			s.jobsMu.Unlock()
+		})
+		s.jobsMu.Lock()
+		if err != nil {
+			job.status = "failed"
+			job.errMessage = err.Error()
+		} else {
+			job.status = "completed"
+			job.processedByte = job.totalBytes
+		}
+		s.jobsMu.Unlock()
+	}()
+	return job
+}
+
+// pruneJobsLocked drops the oldest finished jobs once too many pile up. Callers hold jobsMu.
+func (s *server) pruneJobsLocked() {
+	var finished []string
+	for id, job := range s.jobs {
+		if job.status != "running" {
+			finished = append(finished, id)
+		}
+	}
+	for len(finished) > maxFinishedJobs {
+		delete(s.jobs, finished[0])
+		finished = finished[1:]
+	}
+}
+
+type compressRequest struct {
+	Sources []string `json:"sources"`
+	To      string   `json:"to"`
+}
+
+func (s *server) compress(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	req, err := decodeJSON[compressRequest](w, r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if len(req.Sources) == 0 || req.To == "" {
+		writeError(w, badRequest("INVALID_REQUEST", "body must be JSON with sources and to"))
+		return
+	}
+	job := s.startArchiveJob(func(onProgress func(done, total int64)) error {
+		return root.CompressProgress(req.Sources, req.To, onProgress)
+	})
+	writeJSON(w, http.StatusOK, map[string]string{"jobId": job.id})
+}
+
+type extractRequest struct {
+	Archive string `json:"archive"`
+	To      string `json:"to"`
+}
+
+func (s *server) extract(w http.ResponseWriter, r *http.Request) {
+	root, err := s.rootFor(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	req, err := decodeJSON[extractRequest](w, r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if req.Archive == "" || req.To == "" {
+		writeError(w, badRequest("INVALID_REQUEST", "body must be JSON with archive and to"))
+		return
+	}
+	job := s.startArchiveJob(func(onProgress func(done, total int64)) error {
+		_, err := root.ExtractProgress(req.Archive, req.To, onProgress)
+		return err
+	})
+	writeJSON(w, http.StatusOK, map[string]string{"jobId": job.id})
+}
+
+func (s *server) jobStatus(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		writeError(w, badRequest("INVALID_REQUEST", "id is required"))
+		return
+	}
+	s.jobsMu.Lock()
+	job, ok := s.jobs[id]
+	var snapshot archiveJob
+	if ok {
+		snapshot = *job
+	}
+	s.jobsMu.Unlock()
+	if !ok {
+		writeError(w, &apiError{status: http.StatusNotFound, code: "JOB_NOT_FOUND", message: "no such job"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":             snapshot.id,
+		"status":         snapshot.status,
+		"processedBytes": snapshot.processedByte,
+		"totalBytes":     snapshot.totalBytes,
+		"error":          snapshot.errMessage,
+	})
 }
 
 func (s *server) size(w http.ResponseWriter, r *http.Request) {
