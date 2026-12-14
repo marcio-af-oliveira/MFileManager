@@ -141,6 +141,11 @@ func (r Root) WriteAtomic(virtual string, data io.Reader) error {
 		return ErrRootItself
 	}
 
+	// The temporary file is created inside the target directory, so missing parents are created here.
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+
 	mode := fs.FileMode(0o644)
 	if info, err := os.Stat(target); err == nil {
 		if info.IsDir() {
