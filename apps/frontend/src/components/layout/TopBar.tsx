@@ -26,10 +26,12 @@ export const TopBar = ({
   tasksCount,
   onToggleTasks
 }: TopBarProps): JSX.Element => (
-  <header className="relative border-b border-border py-1">
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="relative min-w-0 w-full md:min-w-[280px] md:flex-1">
-        <SearchIcon className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-muted" />
+  <header className="ui-panel ui-border relative z-20 border-b shadow-pop">
+    <div className="flex items-center gap-2 px-2 py-1.5">
+      <img src="/logo.svg" alt="" aria-hidden="true" className="h-7 w-7 shrink-0" />
+      <span className="font-display hidden shrink-0 text-sm font-semibold sm:block">MFileManager</span>
+      <div className="relative mx-auto w-full min-w-0 max-w-xl">
+        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -41,7 +43,7 @@ export const TopBar = ({
           }}
           placeholder="Search across storages"
           aria-label="Search across storages"
-          className="w-full rounded-none border-0 border-b border-border bg-transparent py-1 pl-7 pr-7 text-text placeholder:text-muted"
+          className="ui-border ui-fill w-full rounded-full border py-1.5 pl-9 pr-8 text-sm text-text placeholder:text-muted"
         />
         {query ? (
           <button
@@ -49,7 +51,7 @@ export const TopBar = ({
             onClick={() => setQuery("")}
             aria-label="Close search"
             title="Close search"
-            className="btn btn-icon btn-sm absolute right-1 top-1/2 -translate-y-1/2"
+            className="btn btn-icon btn-sm absolute right-1 top-1/2 h-7 w-7 min-w-0 -translate-y-1/2"
           >
             <CloseIcon className="h-4 w-4" />
           </button>
@@ -58,7 +60,8 @@ export const TopBar = ({
       <select
         value={searchScope}
         onChange={(event) => setSearchScope(event.target.value)}
-        className="w-full rounded-none border-0 border-b border-border bg-transparent py-1 pr-6 text-sm text-text sm:w-auto"
+        aria-label="Search scope"
+        className="ui-border shrink-0 rounded-full border bg-transparent py-1.5 pl-3 pr-6 text-sm text-text"
       >
         <option value="all">All Storages</option>
         {storages.map((storage) => (
@@ -67,7 +70,7 @@ export const TopBar = ({
           </option>
         ))}
       </select>
-      <button className="btn btn-icon relative" onClick={onToggleTasks} aria-label="Toggle tasks">
+      <button className="btn btn-icon relative shrink-0" onClick={onToggleTasks} aria-label="Toggle tasks">
         <TaskIcon className="h-5 w-5" />
         {tasksCount > 0 ? (
           <span className="absolute -right-2 -top-2 rounded-full bg-danger px-2 py-0.5 text-xs text-primary-contrast">
@@ -78,7 +81,7 @@ export const TopBar = ({
     </div>
 
     {query && results.length > 0 ? (
-      <div className="ui-panel ui-border absolute left-3 right-3 top-20 z-20 max-h-80 overflow-auto rounded-2xl border shadow-pop md:top-16">
+      <div className="ui-panel ui-border absolute left-2 right-2 top-full z-20 mt-1 max-h-80 overflow-auto rounded-2xl border shadow-pop">
         {results.map((result) => (
           <button
             key={`${result.storageId}:${result.entry.path}`}

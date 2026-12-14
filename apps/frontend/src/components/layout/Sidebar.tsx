@@ -82,7 +82,9 @@ const DriveRow = ({
         {hasUsage ? (
           <div className="shrink-0 text-right leading-tight">
             <div className="tabular-nums">{formatPercent(usage.usedPercent)}</div>
-            <div className="ui-muted whitespace-nowrap text-[10px]">{formatBytes(usage.freeBytes)} free</div>
+            <div className="ui-muted whitespace-nowrap text-[10px]">
+              {formatBytes(usage.freeBytes)} free of {formatBytes(usage.totalBytes)}
+            </div>
           </div>
         ) : null}
       </div>

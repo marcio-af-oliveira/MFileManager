@@ -663,7 +663,10 @@ export const App = (): JSX.Element => {
             }
           }}
         >
-          <h1 className="mb-1 font-display text-2xl">{t("appName")}</h1>
+          <div className="mb-1 flex items-center gap-3">
+            <img src="/logo.svg" alt="" aria-hidden="true" className="h-10 w-10" />
+            <h1 className="font-display text-2xl">{t("appName")}</h1>
+          </div>
           <p className="mb-4 text-sm text-muted">{t("adminLogin")}</p>
           <label className="mb-2 block text-sm">{t("username")}</label>
           <input
