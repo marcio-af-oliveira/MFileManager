@@ -67,7 +67,7 @@ const DriveRow = ({
       as="button"
       accentColor={accentColor}
       active={active}
-      className="mb-0.5 block w-full rounded-md border px-1.5 py-0.5 text-left text-[11px]"
+      className="mb-0.5 block w-full rounded-md border px-1.5 py-0.5 text-left text-[12px]"
       onClick={onClick}
       title={title}
     >
@@ -75,14 +75,14 @@ const DriveRow = ({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
             <span className="truncate font-semibold">{label}</span>
-            {tag ? <span className="shrink-0 rounded ui-fill-strong px-1 text-[9px]">{tag}</span> : null}
+            {tag ? <span className="shrink-0 rounded ui-fill-strong px-1 text-[11px]">{tag}</span> : null}
           </div>
-          <div className="ui-muted truncate text-[10px]">{subtitle}</div>
+          <div className="ui-muted truncate text-[12px]">{subtitle}</div>
         </div>
         {hasUsage ? (
           <div className="shrink-0 text-right leading-tight">
             <div className="tabular-nums">{formatPercent(usage.usedPercent)}</div>
-            <div className="ui-muted whitespace-nowrap text-[10px]">
+            <div className="ui-muted whitespace-nowrap text-[12px]">
               {formatBytes(usage.freeBytes)} free of {formatBytes(usage.totalBytes)}
             </div>
           </div>
@@ -116,7 +116,7 @@ export const Sidebar = ({
 }: SidebarProps): JSX.Element => (
   <aside
     className={clsx(
-      "ui-panel ui-border max-h-[45dvh] w-full overflow-auto overscroll-contain border-b p-1.5 md:block md:max-h-none md:w-60 md:border-b-0 md:border-r",
+      "ui-panel ui-border max-h-[45dvh] w-full overflow-auto overscroll-contain border-b p-1.5 md:block md:max-h-none md:w-72 md:border-b-0 md:border-r",
       mobileOpen ? "block" : "hidden"
     )}
   >
@@ -171,13 +171,13 @@ export const Sidebar = ({
               title={storageStatusLabels[storage.status]}
             />
             <button
-              className="min-w-0 flex-1 truncate text-left text-xs font-semibold hover:underline"
+              className="min-w-0 flex-1 truncate text-left text-sm font-semibold hover:underline"
               onClick={() => onNavigate(storage.id, "/")}
               title={`Open ${storage.name}`}
             >
               {storage.name}
             </button>
-            <span className="shrink-0 rounded ui-fill-strong px-1 text-[9px] uppercase">{storage.provider}</span>
+            <span className="shrink-0 rounded ui-fill-strong px-1 text-[11px] uppercase">{storage.provider}</span>
             <span className="flex shrink-0 items-center gap-0.5">
               <button
                 className="btn btn-icon h-6 w-6 min-w-0"
@@ -221,10 +221,10 @@ export const Sidebar = ({
           </header>
 
           {storage.status === "error" && storage.statusMessage ? (
-            <p className="mt-0.5 break-words text-[10px] text-danger">{storage.statusMessage}</p>
+            <p className="mt-0.5 break-words text-[11px] text-danger">{storage.statusMessage}</p>
           ) : null}
           {isConfigManaged ? (
-            <p className="ui-muted mt-0.5 text-[10px]" title="Edit storages.json to change this storage">
+            <p className="ui-muted mt-0.5 text-[11px]" title="Edit storages.json to change this storage">
               Defined in storages config file
             </p>
           ) : null}
@@ -254,7 +254,7 @@ export const Sidebar = ({
             )}
           </div>
           {subMounts.length > 0 ? (
-            <details className="mt-0.5 rounded-md ui-fill px-1.5 py-0.5 text-[11px]">
+            <details className="mt-0.5 rounded-md ui-fill px-1.5 py-0.5 text-[12px]">
               <summary className="ui-muted cursor-pointer">Other mounts ({subMounts.length})</summary>
               <div className="mt-1">
                 {subMounts.map((mount) => (
@@ -272,7 +272,7 @@ export const Sidebar = ({
             </details>
           ) : null}
           {externalDrives.length > 0 ? (
-            <details className="mt-0.5 rounded-md ui-fill px-1.5 py-0.5 text-[11px]" open>
+            <details className="mt-0.5 rounded-md ui-fill px-1.5 py-0.5 text-[12px]" open>
               <summary className="ui-muted cursor-pointer">External drives ({externalDrives.length})</summary>
               <div className="mt-1">
                 {externalDrives.map((mount) => (
@@ -292,13 +292,13 @@ export const Sidebar = ({
 
           {storage.pinnedFolders.length > 0 ? (
             <div className="mt-1.5">
-              <div className="ui-muted mb-0.5 flex items-center gap-1 text-[9px] font-semibold uppercase">
+              <div className="ui-muted mb-0.5 flex items-center gap-1 text-[10px] font-semibold uppercase">
                 <PinIcon className="h-3 w-3" /> Pins
               </div>
               {storage.pinnedFolders.map((pin) => (
                 <div key={pin.id} className="mb-0.5 flex items-center gap-0.5">
                   <button
-                    className="ui-row-hover min-w-0 flex-1 truncate rounded-md ui-fill px-1.5 py-0.5 text-left text-[11px]"
+                    className="ui-row-hover min-w-0 flex-1 truncate rounded-md ui-fill px-1.5 py-0.5 text-left text-[12px]"
                     onClick={() => onNavigate(storage.id, pin.path)}
                     title={pin.path}
                   >

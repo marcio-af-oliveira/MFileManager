@@ -47,6 +47,14 @@ body {
   border-color: var(--border);
 }
 
+/* Native select popups ignore the page theme on some platforms (Windows, some Linux builds) and
+   render a white list; painting the options keeps the storage pickers inside the theme. */
+select option,
+select optgroup {
+  background-color: var(--surface-elevated);
+  color: var(--text);
+}
+
 .ui-input {
   background: var(--surface);
   border-color: var(--border);

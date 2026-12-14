@@ -130,10 +130,14 @@ export const listStorages = (): Promise<StorageConfig[]> => apiGet("/api/storage
 export const searchEntries = (
   q: string,
   storageId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  kind: string = "all",
+  extensions: string[] = []
 ): Promise<SearchResult[]> => {
   const scope = storageId === "all" ? "" : `&storageId=${encodeURIComponent(storageId)}`;
-  return apiGet(`/api/search?q=${encodeURIComponent(q)}${scope}`, signal);
+  const kindParam = kind === "all" ? "" : `&type=${encodeURIComponent(kind)}`;
+  const extParam = extensions.length > 0 ? `&ext=${encodeURIComponent(extensions.join(","))}` : "";
+  return apiGet(`/api/search?q=${encodeURIComponent(q)}${scope}${kindParam}${extParam}`, signal);
 };
 
 export const fetchTasks = (): Promise<TaskItem[]> => apiGet("/api/tasks");

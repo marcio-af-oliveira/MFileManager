@@ -8,6 +8,11 @@ interface TopBarProps {
   setQuery: (value: string) => void;
   searchScope: string;
   setSearchScope: (value: string) => void;
+  // Kind ("all" | "files" | "folders") and comma-separated extension filter ("pdf, docx").
+  searchKind: string;
+  setSearchKind: (value: string) => void;
+  searchExt: string;
+  setSearchExt: (value: string) => void;
   storages: StorageConfig[];
   results: SearchResult[];
   searching: boolean;
@@ -21,6 +26,10 @@ export const TopBar = ({
   setQuery,
   searchScope,
   setSearchScope,
+  searchKind,
+  setSearchKind,
+  searchExt,
+  setSearchExt,
   storages,
   results,
   searching,
@@ -81,6 +90,28 @@ export const TopBar = ({
         ) : null}
       </button>
     </div>
+
+    {query ? (
+      <div className="flex flex-wrap items-center gap-2 px-2 pb-1.5">
+        <select
+          value={searchKind}
+          onChange={(event) => setSearchKind(event.target.value)}
+          aria-label="Search kind"
+          className="ui-border shrink-0 rounded-full border bg-transparent px-2 py-0.5 text-xs text-text"
+        >
+          <option value="all">Files and folders</option>
+          <option value="files">Files only</option>
+          <option value="folders">Folders only</option>
+        </select>
+        <input
+          value={searchExt}
+          onChange={(event) => setSearchExt(event.target.value)}
+          placeholder="File types, e.g. pdf, docx"
+          aria-label="Filter by file extension"
+          className="ui-border ui-fill min-w-0 flex-1 basis-40 rounded-full border px-3 py-0.5 text-xs text-text placeholder:text-muted"
+        />
+      </div>
+    ) : null}
 
     {query && searching && results.length === 0 ? (
       <div className="ui-panel ui-border absolute left-2 right-2 top-full z-20 mt-1 rounded-2xl border px-3 py-2 shadow-pop">

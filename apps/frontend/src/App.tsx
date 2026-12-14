@@ -158,6 +158,8 @@ export const App = (): JSX.Element => {
   const [entriesError, setEntriesError] = useState<string | null>(null);
   const [unavailableSizes, setUnavailableSizes] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchKind, setSearchKind] = useState("all");
+  const [searchExt, setSearchExt] = useState("");
   const [searchScope, setSearchScope] = useState("all");
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searchScopesPending, setSearchScopesPending] = useState<Set<string>>(() => new Set());
@@ -586,13 +588,17 @@ export const App = (): JSX.Element => {
     };
 
     for (const scopeId of scopes) {
-      void searchEntries(debouncedSearch, scopeId, controller.signal)
+      const extensions = searchExt
+        .split(",")
+        .map((ext) => ext.trim().replace(/^\./, ""))
+        .filter(Boolean);
+      void searchEntries(debouncedSearch, scopeId, controller.signal, searchKind, extensions)
         .then((results) => settle(scopeId, results))
         .catch(() => settle(scopeId, []));
     }
 
     return () => controller.abort();
-  }, [debouncedSearch, searchScope, currentUser, storages]);
+  }, [debouncedSearch, searchScope, searchKind, searchExt, currentUser, storages]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -869,6 +875,10 @@ export const App = (): JSX.Element => {
         setQuery={setSearchQuery}
         searchScope={searchScope}
         setSearchScope={setSearchScope}
+        searchKind={searchKind}
+        setSearchKind={setSearchKind}
+        searchExt={searchExt}
+        setSearchExt={setSearchExt}
         storages={storages}
         results={searchResults}
         searching={searchScopesPending.size > 0}

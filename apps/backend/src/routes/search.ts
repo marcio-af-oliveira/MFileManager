@@ -24,6 +24,11 @@ export const registerSearchRoutes = (app: FastifyInstance, ctx: AppContext): voi
     const storageId = (request.query as Record<string, string>).storageId;
     const typeParam = (request.query as Record<string, string>).type ?? "all";
     const type = typeParam === "files" || typeParam === "folders" ? typeParam : "all";
+    // Comma-separated extensions ("pdf, docx"); a leading dot is optional. Empty means no filter.
+    const extensions = String((request.query as Record<string, string>).ext ?? "")
+      .split(",")
+      .map((ext) => ext.trim().replace(/^\./, "").toLowerCase())
+      .filter(Boolean);
 
     if (!query) {
       return reply.send({ ok: true, data: [] });
@@ -42,7 +47,17 @@ export const registerSearchRoutes = (app: FastifyInstance, ctx: AppContext): voi
             driver.search(storage, { query, type, limit: 30 }),
             []
           );
-          return entries.map(
+          const filtered = entries.filter((entry) => {
+            if (extensions.length === 0) {
+              return true;
+            }
+            const dot = entry.name.lastIndexOf(".");
+            if (dot <= 0 || dot === entry.name.length - 1) {
+              return false;
+            }
+            return extensions.includes(entry.name.slice(dot + 1).toLowerCase());
+          });
+          return filtered.map(
             (entry): SearchResult => ({
               storageId: storage.id,
               storageName: storage.name,
