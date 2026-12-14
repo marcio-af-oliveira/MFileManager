@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import type { ExternalMount, FileSystemEntry, StorageConfig, StorageDetails, StorageUsage } from "@mfm/shared";
 import { DriverError, classifyNodeError, describeError, toDriverError, type DriverErrorCode } from "./driver-error.js";
+import { buildDriveList, normalizeMountPath, type DriveCandidate } from "../utils/drives.js";
 import type { ConnectionCheck, SearchOptions, StorageDriver } from "./storage-driver.js";
 
 const DEFAULT_PORT = 7070;
@@ -17,6 +18,9 @@ interface AgentEntry {
 
 interface AgentDrive {
   mountPath: string;
+  fsType?: string;
+  // Device the filesystem lives on. Bind mounts of one filesystem report the same source.
+  source?: string;
   totalBytes: number;
   usedBytes: number;
   freeBytes: number;
@@ -203,17 +207,23 @@ export class AgentStorageDriver implements StorageDriver {
     const conn = readConnection(storage);
     const response = await send(conn, "GET", "/v1/drives");
     const drives = (await response.json()) as AgentDrive[];
-    return drives.map((drive) => {
+    const toCandidate = (drive: AgentDrive, label: string): DriveCandidate => {
       const failed = drive.errorMessage !== undefined;
       return {
-        id: drive.mountPath,
-        label: posix.basename(drive.mountPath) || drive.mountPath,
         mountPath: drive.mountPath,
+        identity: drive.source ? `dev:${drive.source}` : `path:${normalizeMountPath(drive.mountPath)}`,
+        label,
         totalBytes: failed ? null : drive.totalBytes,
         usedBytes: failed ? null : drive.usedBytes,
-        freeBytes: failed ? null : drive.freeBytes,
-        usedPercent: failed || drive.totalBytes <= 0 ? null : (drive.usedBytes / drive.totalBytes) * 100
+        freeBytes: failed ? null : drive.freeBytes
       };
+    };
+    // The storage root is one of the agent's served roots. Its drive is the system drive.
+    const systemDrive = drives.find((drive) => normalizeMountPath(drive.mountPath) === normalizeMountPath(conn.root));
+    return buildDriveList({
+      system: systemDrive ? toCandidate(systemDrive, "System") : null,
+      candidates: drives.map((drive) => toCandidate(drive, posix.basename(drive.mountPath) || drive.mountPath)),
+      externalRoots: ["/"]
     });
   }
 

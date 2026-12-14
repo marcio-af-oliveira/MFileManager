@@ -6,10 +6,16 @@
     "apps/*",
     "packages/*"
   ],
+  "overrides": {
+    "axios": "^0.36.0",
+    "minimatch": "^11.0.13",
+    "glob": "^15.0.3"
+  },
   "scripts": {
     "build": "npm run build -w @mfm/shared && npm run build -w @mfm/backend && npm run build -w @mfm/frontend",
     "dev": "npm run dev -w @mfm/backend",
     "dev:frontend": "npm run dev -w @mfm/frontend",
-    "lint": "npm run lint -w @mfm/shared && npm run lint -w @mfm/backend && npm run lint -w @mfm/frontend"
+    "lint": "npm run lint -w @mfm/shared && npm run lint -w @mfm/backend && npm run lint -w @mfm/frontend",
+    "check:stubs": "node scripts/check-stubs.mjs"
   }
 }

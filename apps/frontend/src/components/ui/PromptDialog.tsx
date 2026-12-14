@@ -75,7 +75,7 @@ export const PromptDialog = ({
           }}
           autoFocus
         />
-        {error ? <p className="text-xs text-rose-500">{error}</p> : null}
+        {error ? <p className="text-xs text-danger">{error}</p> : null}
         <p className="ui-muted text-xs">Press Enter to confirm or Esc to close.</p>
       </div>
     </BaseModal>

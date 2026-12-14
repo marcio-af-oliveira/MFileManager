@@ -1,4 +1,4 @@
-import type { ExternalMount, FileSystemEntry, StorageConfig, StorageDetails, StorageUsage } from "@mfm/shared";
+import type { DriverFieldOption, ExternalMount, FileSystemEntry, StorageConfig, StorageDetails, StorageUsage } from "@mfm/shared";
 
 export interface SearchOptions {
   query: string;
@@ -9,6 +9,8 @@ export interface SearchOptions {
 
 export interface ConnectionCheck {
   entryCount: number;
+  // Choices for a driver's select field (for example Koofr mounts), when the service lists them.
+  mountOptions?: DriverFieldOption[];
 }
 
 export interface StorageDriver {

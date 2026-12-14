@@ -3,6 +3,7 @@ import {
   cp,
   mkdir,
   readdir,
+  realpath,
   rename,
   rm,
   writeFile,
@@ -10,9 +11,20 @@ import {
   stat,
   statfs
 } from "node:fs/promises";
-import { basename, join, relative, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import type { ExternalMount, FileSystemEntry, StorageConfig, StorageUsage } from "@mfm/shared";
 import { ensureUnderRoot } from "../utils/pathing.js";
+import {
+  basenameLabel,
+  buildDriveList,
+  DEFAULT_EXTERNAL_ROOTS,
+  isStorageMountCandidate,
+  normalizeMountPath,
+  parseProcMounts,
+  pickSystemMount,
+  type DriveCandidate,
+  type ProcMountEntry
+} from "../utils/drives.js";
 import type { SearchOptions, StorageDriver } from "./storage-driver.js";
 
 const fromStats = (total: number, free: number): StorageUsage => {
@@ -23,6 +35,48 @@ const fromStats = (total: number, free: number): StorageUsage => {
     freeBytes: free,
     usedPercent: total > 0 ? (used / total) * 100 : null
   };
+};
+
+// Stats a mount point. The device ID identifies the filesystem, so bind mounts of the same filesystem match.
+const describeMount = async (path: string, mountPath: string, label: string): Promise<DriveCandidate | null> => {
+  try {
+    const [st, fs] = await Promise.all([stat(path), statfs(path)]);
+    if (!st.isDirectory()) {
+      return null;
+    }
+    const total = fs.blocks * fs.bsize;
+    const free = fs.bfree * fs.bsize;
+    const used = Math.max(total - free, 0);
+    return {
+      mountPath,
+      identity: `dev:${st.dev}`,
+      label,
+      totalBytes: total,
+      usedBytes: used,
+      freeBytes: free
+    };
+  } catch {
+    return null;
+  }
+};
+
+// The OS volume label (udev /dev/disk/by-label), or null when the device has none.
+const volumeLabelFor = async (source: string): Promise<string | null> => {
+  if (!source.startsWith("/dev/")) {
+    return null;
+  }
+  const labelDir = "/dev/disk/by-label";
+  try {
+    const device = await realpath(source);
+    for (const name of await readdir(labelDir)) {
+      if ((await realpath(join(labelDir, name))) === device) {
+        return name.replace(/\\x([0-9a-fA-F]{2})/g, (_match, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
 };
 
 const relPath = (root: string, fullPath: string): string => {
@@ -72,45 +126,31 @@ export class LocalStorageDriver implements StorageDriver {
   }
 
   async mounts(storage: StorageConfig): Promise<ExternalMount[]> {
-    const configuredRoots = Array.isArray(storage.options?.mountRoots)
+    const root = normalizeMountPath(this.getRoot(storage));
+    const externalRoots = Array.isArray(storage.options?.mountRoots)
       ? (storage.options?.mountRoots as string[])
-      : ["/mnt", "/media", "/volumes"];
+      : DEFAULT_EXTERNAL_ROOTS;
 
-    const mountsText = await (await import("node:fs/promises")).readFile("/proc/mounts", "utf8");
-    const mountPaths = mountsText
-      .split("\n")
-      .map((line) => line.trim().split(" ")[1])
-      .filter((p): p is string => Boolean(p));
+    let entries: ProcMountEntry[] = [];
+    try {
+      entries = parseProcMounts(await readFile("/proc/mounts", "utf8"));
+    } catch {
+      entries = [];
+    }
 
-    const filtered = mountPaths.filter((mountPath) =>
-      configuredRoots.some((root) => mountPath.startsWith(root))
-    );
+    const systemEntry = pickSystemMount(root, entries);
+    const systemLabel = (systemEntry && (await volumeLabelFor(systemEntry.source))) || "System";
+    const system = await describeMount(root, systemEntry?.mountPath ?? root, systemLabel);
 
-    const unique = [...new Set(filtered)].slice(0, 40);
-
-    const results: ExternalMount[] = [];
-    for (const mountPath of unique) {
-      try {
-        await stat(mountPath);
-        const fs = await statfs(mountPath);
-        const total = fs.blocks * fs.bsize;
-        const free = fs.bfree * fs.bsize;
-        const used = Math.max(total - free, 0);
-        results.push({
-          id: mountPath,
-          label: basename(mountPath) || mountPath,
-          mountPath,
-          totalBytes: total,
-          usedBytes: used,
-          freeBytes: free,
-          usedPercent: total > 0 ? (used / total) * 100 : null
-        });
-      } catch {
-        continue;
+    const candidates: DriveCandidate[] = [];
+    for (const entry of entries.filter(isStorageMountCandidate).slice(0, 80)) {
+      const candidate = await describeMount(entry.mountPath, entry.mountPath, basenameLabel(entry.mountPath));
+      if (candidate) {
+        candidates.push(candidate);
       }
     }
 
-    return results;
+    return buildDriveList({ system, candidates, externalRoots });
   }
 
   async folderSize(storage: StorageConfig, path: string): Promise<number> {

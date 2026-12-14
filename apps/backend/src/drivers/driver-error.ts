@@ -4,6 +4,7 @@ export type DriverErrorCode =
   | "RATE_LIMITED"
   | "PERMISSION_DENIED"
   | "PATH_NOT_FOUND"
+  | "QUOTA_EXCEEDED"
   | "UNREACHABLE"
   | "TLS_ERROR"
   | "INVALID_CONFIG"

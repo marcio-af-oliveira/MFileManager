@@ -1,37 +1,12 @@
+@import "./theme/tokens.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  color-scheme: light;
-  --bg: #f7ecdd;
-  --bg-main: #f7ecdd;
-  --bg-panel: #fffaf3;
-  --bg-muted: #f1e4d3;
-  --text-main: #1d1b19;
-  --text-muted: #72695f;
-  --border-main: #dec8aa;
-  --accent-main: #0ea5e9;
-  color: var(--text-main);
-  background: radial-gradient(circle at 15% 15%, #ffe1b9, transparent 30%),
-    radial-gradient(circle at 90% 10%, #b8e4ff, transparent 35%),
-    linear-gradient(160deg, #f8efe2 0%, #efe5d8 100%);
-}
-
-html.dark {
-  color-scheme: dark;
-  --bg: #111827;
-  --bg-main: #111827;
-  --bg-panel: #1f2937;
-  --bg-muted: #374151;
-  --text-main: #f3f4f6;
-  --text-muted: #cbd5e1;
-  --border-main: #4b5563;
-  --accent-main: #38bdf8;
-  color: var(--text-main);
-  background: radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.2), transparent 30%),
-    radial-gradient(circle at 90% 10%, rgba(99, 102, 241, 0.2), transparent 35%),
-    linear-gradient(160deg, #0f172a 0%, #111827 100%);
+  color: var(--text);
+  background: linear-gradient(160deg, var(--bg) 0%, var(--surface) 100%);
 }
 
 html,
@@ -41,7 +16,7 @@ body,
   min-height: 100%;
   background-color: var(--bg);
   font-family: "IBM Plex Sans", "Segoe UI", Tahoma, sans-serif;
-  color: var(--text-main);
+  color: var(--text);
 }
 
 html,
@@ -56,11 +31,11 @@ body {
 }
 
 .ui-surface {
-  background: var(--bg-main);
+  background: var(--surface);
 }
 
 .ui-panel {
-  background: var(--bg-panel);
+  background: var(--surface-elevated);
 }
 
 .ui-muted {
@@ -68,21 +43,414 @@ body {
 }
 
 .ui-border {
-  border-color: var(--border-main);
+  border-color: var(--border);
 }
 
 .ui-input {
-  background: var(--bg-main);
-  border-color: var(--border-main);
-  color: var(--text-main);
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+@layer components {
+/*
+ * Buttons. One shape language: fully rounded, no border, tonal fills.
+ * Base .btn is a ghost button. Add a variant (.btn-primary, .btn-secondary, .btn-danger),
+ * a shape (.btn-icon circle), and optionally a size (.btn-sm).
+ * Wrapped in @layer components so Tailwind utilities (for example px-2 or w-auto) can still adjust a button.
+ */
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.btn-primary {
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--accent) 85%, var(--text) 15%);
+}
+
+.btn-secondary {
+  background-color: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+.btn-danger {
+  color: var(--danger);
+  background-color: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
+/* Circle icon button. Pressed or active state uses the accent. */
+.btn-icon {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  background-color: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.btn-icon:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+.btn-icon[aria-pressed="true"],
+.btn-icon.is-active {
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.btn-sm {
+  min-height: 28px;
+  padding: 0 12px;
+  font-size: 0.8125rem;
+}
+
+.btn-icon.btn-sm {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+}
+}
+
+/* Neutral tints built from the text token, used instead of black overlays so they follow the theme. */
+.ui-fill {
+  background-color: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.ui-fill-strong {
+  background-color: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+/* Status notices: a tinted fill with a solid edge, text in the status token. */
+.tone-success,
+.tone-warning,
+.tone-danger,
+.tone-info {
+  color: var(--text);
+  border-width: 1px;
+  border-style: solid;
+}
+
+.tone-success {
+  border-color: color-mix(in srgb, var(--success) 60%, transparent);
+  background-color: color-mix(in srgb, var(--success) 16%, transparent);
+}
+
+.tone-warning {
+  border-color: color-mix(in srgb, var(--warning) 60%, transparent);
+  background-color: color-mix(in srgb, var(--warning) 16%, transparent);
+}
+
+.tone-danger {
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+  background-color: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+
+.tone-info {
+  border-color: color-mix(in srgb, var(--info) 60%, transparent);
+  background-color: color-mix(in srgb, var(--info) 16%, transparent);
+}
+
+/* Selected cards and choices use the theme selection tokens, not the storage accent. */
+.ui-selection {
+  border-color: var(--selection-border);
+  background-color: var(--selection-bg);
 }
 
 .ui-row-hover:hover {
-  background: color-mix(in srgb, var(--bg-main) 75%, var(--text-main) 25%);
+  background: color-mix(in srgb, var(--surface) 75%, var(--text) 25%);
+}
+
+/* Selection: the selected rule follows .ui-row-hover so it wins over the hover background. */
+.explorer-row[aria-selected="true"] {
+  background: var(--selection-bg);
+  box-shadow: inset 3px 0 0 var(--selection-border);
+}
+
+.explorer-scroll:focus-within .explorer-row-focused {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
+.explorer-row {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Details table: quieter header labels and a hairline between rows. */
+.explorer-table thead th {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.explorer-table tbody td {
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 20%, transparent);
+}
+
+.explorer-band {
+  background: var(--selection-bg);
+  border: 1px solid var(--selection-border);
+}
+
+/* Group headers in both the table and the icon layouts. */
+.explorer-group-row {
+  background: color-mix(in srgb, var(--surface-elevated) 92%, var(--primary) 8%);
+}
+
+/* Icon, list, tile and content layouts. All use the same .explorer-item markup as the selection rules above. */
+.explorer-flow .explorer-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+
+.explorer-item-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+}
+
+.explorer-item-body {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.explorer-item-icon-wrap {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.explorer-item-icon {
+  width: 100%;
+  height: 100%;
+}
+
+.explorer-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.explorer-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-item-meta {
+  display: none;
+}
+
+/* List and small icons flow down each column, then across. */
+.explorer-mode-list,
+.explorer-mode-small {
+  columns: 240px;
+  column-gap: 8px;
+}
+
+.explorer-mode-list .explorer-item,
+.explorer-mode-small .explorer-item {
+  break-inside: avoid;
+}
+
+.explorer-mode-list .explorer-item-check {
+  width: 24px;
+  height: 24px;
+}
+
+.explorer-mode-list .explorer-item-icon-wrap {
+  width: 14px;
+  height: 14px;
+}
+
+/* Medium, large and extra large icons: the icon box is the zoom size, the name sits below. */
+.explorer-mode-medium,
+.explorer-mode-large,
+.explorer-mode-xlarge {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--icon-size) + 40px), 1fr));
+  gap: 8px;
+}
+
+.explorer-mode-medium .explorer-item,
+.explorer-mode-large .explorer-item,
+.explorer-mode-xlarge .explorer-item {
+  align-items: stretch;
+  padding: 8px 6px 6px;
+}
+
+.explorer-mode-medium .explorer-item-check,
+.explorer-mode-large .explorer-item-check,
+.explorer-mode-xlarge .explorer-item-check {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 32px;
+  height: 32px;
+}
+
+.explorer-mode-medium .explorer-item-body,
+.explorer-mode-large .explorer-item-body,
+.explorer-mode-xlarge .explorer-item-body {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.explorer-mode-medium .explorer-item-icon-wrap,
+.explorer-mode-large .explorer-item-icon-wrap,
+.explorer-mode-xlarge .explorer-item-icon-wrap {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.explorer-mode-medium .explorer-item-icon,
+.explorer-mode-large .explorer-item-icon,
+.explorer-mode-xlarge .explorer-item-icon {
+  width: 80%;
+  height: 80%;
+}
+
+.explorer-mode-medium .explorer-item-name,
+.explorer-mode-large .explorer-item-name,
+.explorer-mode-xlarge .explorer-item-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* Tiles: 48 px icon on the left, name, type and size on the right. */
+.explorer-mode-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 6px;
+}
+
+.explorer-mode-tiles .explorer-item-icon-wrap {
+  width: 48px;
+  height: 48px;
+}
+
+.explorer-mode-tiles .explorer-item-meta {
+  display: block;
+}
+
+/* Content: one column, a thumbnail beside the name with the details underneath. */
+.explorer-mode-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.explorer-mode-content .explorer-item-icon-wrap {
+  width: 48px;
+  height: 48px;
+}
+
+.explorer-mode-content .explorer-item-meta {
+  display: block;
+}
+
+/* The checkbox stays hidden until the row is hovered, selected, or a selection is active. */
+.explorer-check {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.explorer-row:hover .explorer-check,
+.explorer-row[aria-selected="true"] .explorer-check,
+[data-selecting="true"] .explorer-check,
+.explorer-check:focus-visible {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .explorer-check {
+    opacity: 1;
+  }
+}
+
+/* Storage accent contour. --accent, --accent-soft come from accentVars() in lib/accent.ts. */
+.accent-contour {
+  border-color: var(--border);
+  transition: box-shadow 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.accent-contour:hover {
+  box-shadow: inset 0 0 0 1px var(--accent, var(--border));
+}
+
+.accent-contour[data-active="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  background-color: var(--accent-soft);
+}
+
+/* Keyboard focus uses its own ring, offset from the element, so it never reads as the accent. */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 html {
-  scrollbar-color: color-mix(in srgb, var(--border-main) 78%, var(--text-main) 22%) transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 ::-webkit-scrollbar {
@@ -90,7 +458,57 @@ html {
   height: 10px;
 }
 
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--border-main) 78%, var(--text-main) 22%);
+  background: var(--scrollbar-thumb);
   border-radius: 999px;
+}
+
+/* Converted Word documents: plain HTML from mammoth, styled to match the app. */
+.doc-preview {
+  color: var(--text);
+  line-height: 1.6;
+}
+
+.doc-preview h1,
+.doc-preview h2,
+.doc-preview h3 {
+  font-family: var(--font-display, inherit);
+  font-weight: 600;
+  margin: 1em 0 0.5em;
+}
+
+.doc-preview p {
+  margin: 0.5em 0;
+}
+
+.doc-preview table {
+  border-collapse: collapse;
+  margin: 0.75em 0;
+}
+
+.doc-preview td,
+.doc-preview th {
+  border: 1px solid var(--border);
+  padding: 0.25em 0.5em;
+}
+
+.doc-preview img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Theme changes apply at once; motion is also reduced for users who ask for it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

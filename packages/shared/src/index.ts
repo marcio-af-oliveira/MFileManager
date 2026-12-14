@@ -7,6 +7,7 @@ export type StorageProvider =
   | "webdav"
   | "ftp"
   | "filen"
+  | "koofr"
   | "gdrive"
   | "onedrive"
   | "sftp"
@@ -22,6 +23,10 @@ export interface ExternalMount {
   usedBytes: number | null;
   freeBytes: number | null;
   usedPercent: number | null;
+  // True for the filesystem the storage root lives on. At most one entry per storage.
+  isSystem: boolean;
+  // True for a mount under the system drive (for example /boot or /home on its own partition).
+  isSubMount: boolean;
 }
 
 export interface StorageUsage {
@@ -89,8 +94,20 @@ export interface TabState {
   currentPath: string;
   selectedPaths: string[];
   scrollTop: number;
-  viewMode: "list" | "grid";
+  viewMode: ViewMode;
+  iconSize?: number;
+  sortKey?: SortKey;
+  sortDir?: SortDir;
+  groupBy?: GroupBy;
+  hiddenColumns?: DetailsColumn[];
 }
+
+export type ViewMode = "details" | "list" | "small" | "medium" | "large" | "xlarge" | "tiles" | "content";
+
+export type SortKey = "name" | "type" | "size" | "modified";
+export type SortDir = "asc" | "desc";
+export type GroupBy = "none" | "name" | "type" | "size" | "modified";
+export type DetailsColumn = "type" | "size" | "modified" | "storage" | "path";
 
 export type TaskType =
   | "copy"
@@ -156,8 +173,6 @@ export interface ApiResponse<T> {
   error?: string;
 }
 
-export type ThemeMode = "light" | "dark" | "system";
-
 export interface AuthUser {
   username: string;
 }
@@ -165,10 +180,6 @@ export interface AuthUser {
 export interface AuthLoginBody {
   username: string;
   password: string;
-}
-
-export interface ThemeSettings {
-  mode: ThemeMode;
 }
 
 export interface DriverCapabilities {
@@ -215,10 +226,6 @@ export const authLoginSchema = z.object({
   password: z.string().min(1)
 });
 
-export const themeSettingsSchema = z.object({
-  mode: z.enum(["light", "dark", "system"])
-});
-
 export const storageProviderSchema = z.enum([
   "local",
   "agent",
@@ -226,6 +233,7 @@ export const storageProviderSchema = z.enum([
   "webdav",
   "ftp",
   "filen",
+  "koofr",
   "gdrive",
   "onedrive",
   "sftp",

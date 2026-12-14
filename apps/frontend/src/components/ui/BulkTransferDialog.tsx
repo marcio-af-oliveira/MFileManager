@@ -93,7 +93,7 @@ export const BulkTransferDialog = ({
             placeholder="/target/path"
           />
         </div>
-        {error ? <p className="text-xs text-rose-500">{error}</p> : null}
+        {error ? <p className="text-xs text-danger">{error}</p> : null}
       </div>
     </BaseModal>
   );

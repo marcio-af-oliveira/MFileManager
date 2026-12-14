@@ -5,22 +5,29 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // Every color is a token defined in src/theme/tokens.css. Opacity modifiers do not apply to these.
       colors: {
-        surface: "#f6efe5",
-        panel: "#fffaf3",
-        ink: "#1c1a17",
-        muted: "#7d766d",
-        accentSky: "#0ea5e9",
-        accentEmerald: "#10b981",
-        accentAmber: "#f59e0b",
-        accentViolet: "#8b5cf6",
-        accentRose: "#f43f5e",
-        accentCyan: "#06b6d4",
-        accentTeal: "#14b8a6",
-        accentIndigo: "#6366f1"
+        bg: "var(--bg)",
+        surface: "var(--surface)",
+        "surface-elevated": "var(--surface-elevated)",
+        overlay: "var(--overlay)",
+        border: "var(--border)",
+        "border-strong": "var(--border-strong)",
+        text: "var(--text)",
+        muted: "var(--text-muted)",
+        primary: "var(--primary)",
+        "primary-contrast": "var(--primary-contrast)",
+        link: "var(--link)",
+        success: "var(--success)",
+        warning: "var(--warning)",
+        danger: "var(--danger)",
+        info: "var(--info)"
+      },
+      borderColor: {
+        DEFAULT: "var(--border)"
       },
       boxShadow: {
-        pop: "0 12px 40px rgba(13, 9, 2, 0.18)"
+        pop: "0 12px 40px var(--shadow)"
       },
       keyframes: {
         rise: {

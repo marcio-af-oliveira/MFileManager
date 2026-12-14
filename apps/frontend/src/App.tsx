@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { nanoid } from "nanoid";
-import type { DriverMetadata, FileSystemEntry, SearchResult, StorageConfig, TabState, TaskItem, ThemeMode } from "@mfm/shared";
+import type {
+  DetailsColumn,
+  DriverMetadata,
+  FileSystemEntry,
+  GroupBy,
+  SearchResult,
+  SortDir,
+  SortKey,
+  StorageConfig,
+  TabState,
+  TaskItem,
+  ViewMode
+} from "@mfm/shared";
 import {
   apiSend,
   authLogin,
@@ -16,7 +28,6 @@ import {
   listStorageDrivers,
   listStorages,
   requestFolderSize,
-  saveThemeMode,
   validateSizes,
   testStorageConfig,
   searchEntries,
@@ -28,15 +39,51 @@ import { Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
 import { TabBar } from "./components/layout/TabBar";
 import { ExplorerTable } from "./components/explorer/ExplorerTable";
+import { ViewMenu } from "./components/explorer/ViewMenu";
+import { ToolbarButton, ToolbarGroup, ToolbarSeparator } from "./components/explorer/ToolbarButton";
+import { FileViewerModal } from "./components/viewer/FileViewerModal";
+import {
+  ArchiveIcon,
+  ClearSelectionIcon,
+  CopyIcon,
+  DownloadIcon,
+  FolderPlusIcon,
+  MenuIcon,
+  MoveIcon,
+  PinIcon,
+  RefreshIcon,
+  SquareCheckIcon,
+  TrashIcon,
+  UploadIcon,
+  ValidateIcon
+} from "./components/icons/AppIcons";
 import { ConfirmDialog } from "./components/ui/ConfirmDialog";
 import { BaseModal } from "./components/ui/BaseModal";
 import { TasksZone } from "./components/layout/TasksZone";
+import { AccentContour } from "./components/ui/AccentContour";
 import { t } from "./lib/i18n";
+import { applySelection, readOpenMode, writeOpenMode, type OpenMode } from "./lib/selection";
+import {
+  DEFAULT_VIEW_MODE,
+  ICON_SIZES,
+  VIEW_MODES,
+  clampIconSize,
+  isZoomableMode,
+  layoutFromView,
+  loadFolderView,
+  migrateViewMode,
+  modeForIconSize,
+  saveFolderView,
+  type FolderView
+} from "./lib/views";
+import { groupEntries, sortEntries } from "./lib/listing";
+import { detectTemplate, templateView, type TemplateId } from "./lib/templates";
 import { AddStorageWizard } from "./components/ui/AddStorageWizard";
 import { EditStorageDialog } from "./components/ui/EditStorageDialog";
 import { BulkTransferDialog } from "./components/ui/BulkTransferDialog";
 import { PromptDialog } from "./components/ui/PromptDialog";
 import { ToastStack } from "./components/ui/ToastStack";
+import { documentTitle, sanitizeRestoredTitle } from "./lib/tabs";
 
 interface ToastItem {
   id: string;
@@ -73,13 +120,12 @@ const folderSizeKey = (storageId: string, path: string): string => `${storageId}
 
 const createTab = (storageId: string): TabState => ({
   id: nanoid(),
-  title: "New Tab",
   pinned: false,
   storageId,
   currentPath: "/",
   selectedPaths: [],
   scrollTop: 0,
-  viewMode: "list"
+  viewMode: DEFAULT_VIEW_MODE
 });
 
 export const App = (): JSX.Element => {
@@ -88,9 +134,10 @@ export const App = (): JSX.Element => {
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
-  const [themeMode, setThemeMode] = useState<ThemeMode>(
-    (localStorage.getItem("mfm_theme_mode") as ThemeMode | null) ?? "system"
-  );
+  const [openMode, setOpenMode] = useState<OpenMode>(readOpenMode);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const selectionAnchorRef = useRef<string | undefined>(undefined);
 
   const [storages, setStorages] = useState<StorageConfig[]>([]);
   const [tabs, setTabs] = useState<TabState[]>([]);
@@ -117,6 +164,7 @@ export const App = (): JSX.Element => {
   const [showCreateFolderPrompt, setShowCreateFolderPrompt] = useState(false);
   const [showPinFolderPrompt, setShowPinFolderPrompt] = useState(false);
   const [bulkDeleteTargets, setBulkDeleteTargets] = useState<FileSystemEntry[]>([]);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [bulkTransferRequest, setBulkTransferRequest] = useState<BulkTransferRequest | null>(null);
   const [extractArchiveRequest, setExtractArchiveRequest] = useState<ExtractArchiveRequest | null>(null);
   const [activeActionCount, setActiveActionCount] = useState(0);
@@ -149,6 +197,19 @@ export const App = (): JSX.Element => {
     }
     return /\.(zip|7z|rar|tar|tgz|tar\.gz|tbz2|tar\.bz2|txz|tar\.xz|gz|bz2|xz)$/i.test(entry.name) ? entry : null;
   }, [selectedEntries]);
+  const sortKey: SortKey = activeTab?.sortKey ?? "name";
+  const sortDir: SortDir = activeTab?.sortDir ?? "asc";
+  const groupBy: GroupBy = activeTab?.groupBy ?? "none";
+  const hiddenColumns: DetailsColumn[] = activeTab?.hiddenColumns ?? [];
+  const groupedEntries = useMemo(
+    () => groupEntries(sortEntries(entries, sortKey, sortDir), groupBy),
+    [entries, sortKey, sortDir, groupBy]
+  );
+  // Items in collapsed groups are hidden, so they are not selected by Select All or Ctrl+A.
+  const visibleEntries = useMemo(
+    () => groupedEntries.flatMap((group) => (collapsedGroups.has(group.id) ? [] : group.items)),
+    [groupedEntries, collapsedGroups]
+  );
 
   const normalizePath = (path: string): string => {
     const trimmed = path.trim();
@@ -187,16 +248,6 @@ export const App = (): JSX.Element => {
     setStorages(data);
   }, []);
 
-  const applyTheme = useCallback((mode: ThemeMode) => {
-    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const dark = mode === "dark" || (mode === "system" && prefersDark);
-    document.documentElement.classList.toggle("dark", dark);
-    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
-    document.documentElement.style.colorScheme = dark ? "dark" : "light";
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#111827" : "#f7ecdd");
-    localStorage.setItem("mfm_theme_mode", mode);
-  }, []);
-
   const applyFolderSize = useCallback((storageId: string, path: string, sizeBytes: number) => {
     setEntries((current) =>
       current.map((entry) =>
@@ -212,7 +263,7 @@ export const App = (): JSX.Element => {
   const activeStorageId = activeTab?.storageId ?? null;
   const activePath = activeTab?.currentPath ?? null;
 
-  const loadEntries = useCallback(async () => {
+  const loadEntries = useCallback(async (options?: { refreshSizes?: boolean }) => {
     if (activeStorageId === null || activePath === null) return;
     setLoadingEntries(true);
     setEntriesError(null);
@@ -220,9 +271,24 @@ export const App = (): JSX.Element => {
       const data = await listEntries(activeStorageId, activePath);
       setEntries(data);
 
-      const foldersToResolve = data.filter((entry) => entry.type === "folder" && entry.sizeBytes === null);
+      // A folder without a saved view gets a template from its contents. Every user change is saved, so this only touches untouched folders.
+      if (!loadFolderView(activeStorageId, activePath)) {
+        const template = templateView(detectTemplate(activePath, data));
+        setTabs((current) =>
+          current.map((tab) =>
+            tab.storageId === activeStorageId && tab.currentPath === activePath
+              ? { ...tab, ...layoutFromView(template) }
+              : tab
+          )
+        );
+      }
+
+      // Folders without a saved size are scanned in the background. Refresh rescans every folder.
+      const foldersToResolve = data.filter(
+        (entry) => entry.type === "folder" && (options?.refreshSizes === true || entry.sizeBytes === null)
+      );
       for (const folder of foldersToResolve) {
-        requestFolderSize(folder.storageId, folder.path)
+        requestFolderSize(folder.storageId, folder.path, options?.refreshSizes === true)
           .then((result) => {
             if (result.sizeBytes !== null) {
               applyFolderSize(folder.storageId, folder.path, result.sizeBytes);
@@ -273,10 +339,6 @@ export const App = (): JSX.Element => {
   );
 
   useEffect(() => {
-    applyTheme(themeMode);
-  }, [themeMode, applyTheme]);
-
-  useEffect(() => {
     localStorage.setItem("mfm_tasks_open", String(tasksOpen));
   }, [tasksOpen]);
 
@@ -296,15 +358,13 @@ export const App = (): JSX.Element => {
       try {
         const session = await authMe();
         setCurrentUser(session.username);
-        setThemeMode(session.theme.mode);
-        applyTheme(session.theme.mode);
       } catch {
         setCurrentUser(null);
       } finally {
         setIsAuthLoading(false);
       }
     })();
-  }, [applyTheme]);
+  }, []);
 
   useEffect(() => {
     if (!currentUser) {
@@ -343,9 +403,10 @@ export const App = (): JSX.Element => {
           .filter((tab) => tab && typeof tab.storageId === "string" && storagesSet.has(tab.storageId))
           .map((tab) => ({
             ...tab,
+            title: sanitizeRestoredTitle(tab.title),
             currentPath: tab.currentPath || "/",
             selectedPaths: Array.isArray(tab.selectedPaths) ? tab.selectedPaths : [],
-            viewMode: tab.viewMode === "grid" ? "grid" : "list"
+            ...layoutFromView(loadFolderView(tab.storageId, tab.currentPath) ?? { mode: migrateViewMode(tab.viewMode), iconSize: tab.iconSize })
           }));
         restoredActiveTabId = typeof parsed.activeTabId === "string" ? parsed.activeTabId : "";
       }
@@ -368,11 +429,91 @@ export const App = (): JSX.Element => {
   }, [storages, currentUser]);
 
   useEffect(() => {
+    document.title = documentTitle(activeTab, activeStorage ?? undefined, t("appName"));
+  }, [activeTab, activeStorage]);
+
+  useEffect(() => {
     if (!currentUser) {
       return;
     }
     void loadEntries();
   }, [loadEntries, currentUser]);
+
+  const activeViewMode: ViewMode = activeTab?.viewMode ?? DEFAULT_VIEW_MODE;
+  const activeIconSize = activeTab?.iconSize ?? ICON_SIZES[activeViewMode] ?? 96;
+
+  useEffect(() => {
+    setCollapsedGroups(new Set());
+  }, [activeStorageId, activePath]);
+
+  // Saves the whole layout of the active folder (mode, zoom, sort, group, columns) and applies it to the tab.
+  const updateActiveLayout = (patch: Partial<FolderView>): void => {
+    if (!activeTab) return;
+    const { mode, ...layout } = {
+      mode: activeViewMode,
+      iconSize: activeTab.iconSize,
+      sortKey: activeTab.sortKey,
+      sortDir: activeTab.sortDir,
+      groupBy: activeTab.groupBy,
+      hiddenColumns: activeTab.hiddenColumns,
+      ...patch
+    } satisfies FolderView;
+    setTabs((current) => current.map((tab) => (tab.id === activeTab.id ? { ...tab, viewMode: mode, ...layout } : tab)));
+    saveFolderView(activeTab.storageId, activeTab.currentPath, { mode, ...layout });
+  };
+
+  const onViewModeChange = (mode: ViewMode): void => updateActiveLayout({ mode, iconSize: ICON_SIZES[mode] ?? activeTab?.iconSize });
+
+  const onIconSizeChange = (size: number): void => {
+    const clamped = clampIconSize(size);
+    updateActiveLayout({ mode: modeForIconSize(clamped), iconSize: clamped });
+  };
+
+  const onSortHeader = (key: SortKey): void => {
+    updateActiveLayout({ sortKey: key, sortDir: key === sortKey && sortDir === "asc" ? "desc" : "asc" });
+  };
+
+  const onSortChange = (key: SortKey, dir: SortDir): void => updateActiveLayout({ sortKey: key, sortDir: dir });
+
+  const onGroupByChange = (value: GroupBy): void => updateActiveLayout({ groupBy: value });
+
+  const onToggleColumn = (column: DetailsColumn): void => {
+    updateActiveLayout({
+      hiddenColumns: hiddenColumns.includes(column)
+        ? hiddenColumns.filter((item) => item !== column)
+        : [...hiddenColumns, column]
+    });
+  };
+
+  const onApplyTemplate = (id: TemplateId): void => updateActiveLayout(templateView(id));
+
+  const onToggleGroup = (id: string): void => {
+    setCollapsedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  // Selects every item in the group, or clears them when they are all already selected.
+  const onSelectGroup = (paths: string[]): void => {
+    if (!activeTab) return;
+    const inGroup = new Set(paths);
+    const allSelected = paths.every((path) => activeTab.selectedPaths.includes(path));
+    setTabs((current) =>
+      current.map((tab) => {
+        if (tab.id !== activeTab.id) return tab;
+        const others = tab.selectedPaths.filter((path) => !inGroup.has(path));
+        return { ...tab, selectedPaths: allSelected ? others : [...others, ...paths] };
+      })
+    );
+  };
+
+  const storageName = (storageId: string): string => storages.find((storage) => storage.id === storageId)?.name ?? storageId;
 
   useEffect(() => {
     if (!currentUser) {
@@ -434,6 +575,19 @@ export const App = (): JSX.Element => {
         return;
       }
 
+      const digit = /^Digit([1-8])$/.exec(event.code);
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && digit) {
+        event.preventDefault();
+        onViewModeChange(VIEW_MODES[Number(digit[1]) - 1].id);
+        return;
+      }
+
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "Digit0" && isZoomableMode(activeViewMode)) {
+        event.preventDefault();
+        updateActiveLayout({ mode: activeViewMode, iconSize: ICON_SIZES[activeViewMode] });
+        return;
+      }
+
       if (event.key === "F5") {
         event.preventDefault();
         void loadEntries();
@@ -445,7 +599,7 @@ export const App = (): JSX.Element => {
         if (!activeTab) return;
         setTabs((current) =>
           current.map((tab) =>
-            tab.id === activeTab.id ? { ...tab, selectedPaths: entries.map((entry) => entry.path) } : tab
+            tab.id === activeTab.id ? { ...tab, selectedPaths: visibleEntries.map((entry) => entry.path) } : tab
           )
         );
         return;
@@ -459,7 +613,7 @@ export const App = (): JSX.Element => {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [currentUser, activeTab, entries, loadEntries, selectedEntries]);
+  }, [currentUser, activeTab, visibleEntries, loadEntries, selectedEntries]);
 
   useTasksStream({
     enabled: Boolean(currentUser),
@@ -472,19 +626,22 @@ export const App = (): JSX.Element => {
         cloned[index] = task;
         return cloned;
       });
-      if (task.type === "folder-size-scan" && task.storageId && task.sourcePath) {
-        if (task.status === "completed") {
-          applyFolderSize(task.storageId, task.sourcePath, task.progress.totalBytes);
-        } else if (task.status === "failed" || task.status === "cancelled") {
-          markFolderSizeUnavailable(task.storageId, task.sourcePath);
-        }
+    },
+    onRemove: (taskId) => {
+      setTasks((current) => current.filter((item) => item.id !== taskId));
+    },
+    onFolderSize: ({ storageId, path, sizeBytes, unavailable }) => {
+      if (sizeBytes !== null) {
+        applyFolderSize(storageId, path, sizeBytes);
+      } else if (unavailable) {
+        markFolderSizeUnavailable(storageId, path);
       }
     }
   });
 
   if (isAuthLoading) {
     return (
-      <div className="flex h-[100dvh] items-center justify-center overflow-auto overscroll-contain" style={{ color: "var(--text-main)" }}>
+      <div className="flex h-[100dvh] items-center justify-center overflow-auto overscroll-contain text-text">
         <p>{t("loading")}</p>
       </div>
     );
@@ -492,49 +649,43 @@ export const App = (): JSX.Element => {
 
   if (!currentUser) {
     return (
-      <div className="flex h-[100dvh] items-center justify-center overflow-auto overscroll-contain p-4" style={{ color: "var(--text-main)" }}>
+      <div className="flex h-[100dvh] items-center justify-center overflow-auto overscroll-contain p-4 text-text">
         <form
-          className="w-full max-w-md rounded-2xl border p-6 shadow-pop"
-          style={{ background: "var(--bg-panel)", borderColor: "var(--border-main)" }}
+          className="ui-panel ui-border w-full max-w-md rounded-2xl border p-6 shadow-pop"
           onSubmit={async (event) => {
             event.preventDefault();
             setLoginError("");
             try {
               const result = await authLogin(loginUsername, loginPassword);
-              const me = await authMe();
               setCurrentUser(result.username);
-              setThemeMode(me.theme.mode);
-              applyTheme(me.theme.mode);
             } catch (error) {
               setLoginError(error instanceof Error ? error.message : "Login failed");
             }
           }}
         >
           <h1 className="mb-1 font-display text-2xl">{t("appName")}</h1>
-          <p className="mb-4 text-sm" style={{ color: "var(--text-muted)" }}>
-            {t("adminLogin")}
-          </p>
+          <p className="mb-4 text-sm text-muted">{t("adminLogin")}</p>
           <label className="mb-2 block text-sm">{t("username")}</label>
           <input
-            className="mb-3 w-full rounded-lg border px-3 py-2"
-            style={{ borderColor: "var(--border-main)", background: "var(--bg-main)", color: "var(--text-main)" }}
+            className="ui-input mb-3 w-full rounded-lg border px-3 py-2"
             value={loginUsername}
             onChange={(event) => setLoginUsername(event.target.value)}
             autoComplete="username"
           />
           <label className="mb-2 block text-sm">{t("password")}</label>
           <input
-            className="mb-3 w-full rounded-lg border px-3 py-2"
-            style={{ borderColor: "var(--border-main)", background: "var(--bg-main)", color: "var(--text-main)" }}
+            className="ui-input mb-3 w-full rounded-lg border px-3 py-2"
             type="password"
             value={loginPassword}
             onChange={(event) => setLoginPassword(event.target.value)}
             autoComplete="current-password"
           />
           {loginError ? (
-            <p className="mb-3 text-sm text-rose-500">{loginError}</p>
+            <p role="alert" className="mb-3 text-sm text-danger">
+              {loginError}
+            </p>
           ) : null}
-          <button className="w-full rounded-xl px-4 py-2 font-semibold text-white" style={{ background: "var(--accent-main)" }}>
+          <button className="btn btn-primary h-11 w-full">
             {t("signIn")}
           </button>
         </form>
@@ -544,12 +695,29 @@ export const App = (): JSX.Element => {
 
   const navigate = (storageId: string, path: string): void => {
     if (!activeTab) {
-      const tab = { ...createTab(storageId), currentPath: path };
+      const savedView = loadFolderView(storageId, path);
+      const tab = {
+        ...createTab(storageId),
+        currentPath: path,
+        ...layoutFromView(savedView)
+      };
       setTabs((current) => [...current, tab]);
       setActiveTabId(tab.id);
       return;
     }
-    setTabs((current) => current.map((tab) => (tab.id === activeTab.id ? { ...tab, storageId, currentPath: path } : tab)));
+    const savedView = loadFolderView(storageId, path);
+    setTabs((current) =>
+      current.map((tab) =>
+        tab.id === activeTab.id
+          ? {
+              ...tab,
+              storageId,
+              currentPath: path,
+              ...layoutFromView(savedView)
+            }
+          : tab
+      )
+    );
   };
 
   const onOpenEntry = (entry: FileSystemEntry): void => {
@@ -613,30 +781,29 @@ export const App = (): JSX.Element => {
   };
 
   return (
-    <div className="flex h-[100dvh] w-full flex-col overflow-hidden" style={{ color: "var(--text-main)" }}>
-      <div className="flex items-center justify-between border-b px-3 py-2" style={{ borderColor: "var(--border-main)", background: "var(--bg-panel)" }}>
-        <div className="text-sm" style={{ color: "var(--text-muted)" }}>
-          {t("signedInAs")} <strong style={{ color: "var(--text-main)" }}>{currentUser}</strong>
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden text-text">
+      <div className="flex items-center justify-between border-b border-border py-1">
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            className="btn btn-icon btn-sm md:hidden"
+            onClick={() => setSidebarOpen((open) => !open)}
+            aria-label="Toggle storages panel"
+            aria-expanded={sidebarOpen}
+            title="Storages"
+          >
+            <MenuIcon className="h-5 w-5" />
+          </button>
+          <div className="min-w-0 truncate text-sm text-muted">
+            <span className="hidden sm:inline">{t("signedInAs")} </span>
+            <strong className="text-text">{currentUser}</strong>
+          </div>
         </div>
         <div className="flex items-center gap-2">
-          <select
-            className="rounded border px-2 py-1 text-sm"
-            style={{ borderColor: "var(--border-main)", background: "var(--bg-main)", color: "var(--text-main)" }}
-            value={themeMode}
-            onChange={async (event) => {
-              const mode = event.target.value as ThemeMode;
-              setThemeMode(mode);
-              applyTheme(mode);
-              await saveThemeMode(mode);
-            }}
-          >
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-            <option value="system">System</option>
-          </select>
+          <button className="btn btn-secondary btn-sm" onClick={() => setSettingsOpen(true)}>
+            Settings
+          </button>
           <button
-            className="rounded border px-2 py-1 text-sm"
-            style={{ borderColor: "var(--border-main)", background: "var(--bg-main)", color: "var(--text-main)" }}
+            className="btn btn-secondary btn-sm"
             onClick={async () => {
               await authLogout();
               hasRestoredWorkspace.current = false;
@@ -657,20 +824,35 @@ export const App = (): JSX.Element => {
         onActivate={setActiveTabId}
         onCreate={onCreateTab}
         onClose={(tabId) => {
-          setTabs((current) => current.filter((tab) => tab.id !== tabId));
-          if (activeTabId === tabId && tabs.length > 1) {
-            setActiveTabId(tabs.find((tab) => tab.id !== tabId)!.id);
+          const remaining = tabs.filter((tab) => tab.id !== tabId);
+          setTabs(remaining);
+          if (activeTabId !== tabId) {
+            return;
           }
+          if (remaining.length > 0) {
+            // Activate the first remaining tab; the entries effect reloads for its storage and path.
+            setActiveTabId(remaining[0].id);
+            return;
+          }
+          // The last tab is gone: clear the view the closed tab was showing.
+          setActiveTabId("");
+          setEntries([]);
+          setEntriesError(null);
+          setUnavailableSizes(new Set());
+          setCollapsedGroups(new Set());
         }}
         onDuplicate={(tabId) => {
           const source = tabs.find((tab) => tab.id === tabId);
           if (!source) return;
-          const duplicate = { ...source, id: nanoid(), title: `${source.title} (copy)` };
+          const duplicate = { ...source, id: nanoid() };
           setTabs((current) => [...current, duplicate]);
           setActiveTabId(duplicate.id);
         }}
         onTogglePin={(tabId) =>
           setTabs((current) => current.map((tab) => (tab.id === tabId ? { ...tab, pinned: !tab.pinned } : tab)))
+        }
+        onRename={(tabId, title) =>
+          setTabs((current) => current.map((tab) => (tab.id === tabId ? { ...tab, title: title ?? undefined } : tab)))
         }
       />
 
@@ -693,8 +875,16 @@ export const App = (): JSX.Element => {
         <Sidebar
           storages={storages}
           activeStorageId={activeStorage?.id ?? ""}
-          onNavigate={navigate}
-          onOpenInNewTab={openInNewTab}
+          mobileOpen={sidebarOpen}
+          onCloseMobile={() => setSidebarOpen(false)}
+          onNavigate={(storageId, path) => {
+            navigate(storageId, path);
+            setSidebarOpen(false);
+          }}
+          onOpenInNewTab={(storageId, path) => {
+            openInNewTab(storageId, path);
+            setSidebarOpen(false);
+          }}
           onAddStorage={() => setShowAddStorageWizard(true)}
           onEditStorage={(storage) => setEditingStorage(storage)}
           onDeleteStorage={(storage) => setDeleteStorageTarget(storage)}
@@ -731,9 +921,20 @@ export const App = (): JSX.Element => {
         />
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-3">
-          <div className="ui-panel ui-border mb-3 flex flex-col gap-2 rounded-xl border p-2 text-sm md:flex-row md:items-center md:justify-between">
+          <div className="mb-2 flex flex-col gap-2 border-b border-border pb-2 text-sm md:flex-row md:items-center md:justify-between">
             <div className="min-w-0">
-              <strong>{activeStorage?.name ?? "No storage"}</strong>
+              {activeStorage ? (
+                <AccentContour
+                  as="span"
+                  accentColor={activeStorage.accentColor}
+                  active
+                  className="inline-block rounded-lg border px-2 py-0.5 font-semibold"
+                >
+                  {activeStorage.name}
+                </AccentContour>
+              ) : (
+                <strong>No storage</strong>
+              )}
               <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
                 {pathSegments.map((segment, index) => {
                   const isLast = index === pathSegments.length - 1;
@@ -757,179 +958,191 @@ export const App = (): JSX.Element => {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {activeActionCount > 0 ? (
-                <span className="inline-flex items-center rounded-full bg-amber-500 px-2 py-1 text-xs font-semibold text-black">
+                <span className="tone-warning inline-flex items-center rounded-full px-2 py-1 text-xs font-semibold">
                   #{activeActionCount}
                 </span>
               ) : null}
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => {
-                  if (!activeTab) return;
-                  navigate(activeTab.storageId, parentPath(activeTab.currentPath));
-                }}
-                disabled={!activeTab || normalizePath(activeTab.currentPath) === "/" || activeActionCount > 0}
-              >
-                Up
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => {
-                  uploadInputRef.current?.click();
-                }}
-                disabled={!activeTab || activeActionCount > 0}
-              >
-                Upload
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => {
-                  const target = selectedEntries[0];
-                  if (!target) {
-                    return;
-                  }
-                  const zipFlag = target.type === "folder" ? "&zip=1" : "";
-                  const url = `/api/fs/download?storageId=${encodeURIComponent(target.storageId)}&path=${encodeURIComponent(target.path)}${zipFlag}`;
-                  window.open(url, "_blank", "noopener,noreferrer");
-                }}
-                disabled={selectedEntries.length !== 1 || activeActionCount > 0}
-              >
-                Download Selected
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => {
-                  if (!selectedArchive) {
-                    return;
-                  }
-                  setExtractArchiveRequest({
-                    storageId: selectedArchive.storageId,
-                    archivePath: selectedArchive.path,
-                    destinationPath: activeTab?.currentPath ?? "/"
-                  });
-                }}
-                disabled={!selectedArchive || activeActionCount > 0}
-              >
-                Extract Selected
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => {
-                  if (!activeTab) {
-                    return;
-                  }
-                  void executeAction(async () => {
-                    const report = await validateSizes(activeTab.storageId, activeTab.currentPath);
-                    await loadEntries();
-                    pushToast(
-                      `Validated ${report.totalEntries} items (${report.totalFiles} files, ${report.totalFolders} folders)`,
-                      "info"
-                    );
-                  }, {
-                    errorMessage: "Failed to validate sizes"
-                  });
-                }}
-                disabled={!activeTab || activeActionCount > 0}
-              >
-                Validate Sizes
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => {
-                  void loadEntries();
-                }}
-                disabled={!activeTab || activeActionCount > 0}
-              >
-                Refresh
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => setShowCreateFolderPrompt(true)}
-                disabled={activeActionCount > 0}
-              >
-                New Folder
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => setShowPinFolderPrompt(true)}
-                disabled={activeActionCount > 0}
-              >
-                Pin Current Folder
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => {
-                  void executeAction(async () => {
-                    for (const folder of selectedFolders) {
-                      await apiSend(`/api/storages/${folder.storageId}/pins`, "POST", {
-                        path: folder.path,
-                        label: folder.name
-                      });
+              <ToolbarGroup label="Navigation">
+                <ToolbarButton
+                  label="Refresh"
+                  icon={RefreshIcon}
+                  onClick={() => {
+                    void loadEntries({ refreshSizes: true });
+                  }}
+                  disabled={!activeTab || activeActionCount > 0}
+                />
+              </ToolbarGroup>
+              <ToolbarSeparator />
+              <ToolbarGroup label="Add">
+                <ToolbarButton
+                  label="Upload"
+                  icon={UploadIcon}
+                  onClick={() => {
+                    uploadInputRef.current?.click();
+                  }}
+                  disabled={!activeTab || activeActionCount > 0}
+                />
+                <ToolbarButton
+                  label="New Folder"
+                  icon={FolderPlusIcon}
+                  onClick={() => setShowCreateFolderPrompt(true)}
+                  disabled={activeActionCount > 0}
+                />
+                <ToolbarButton
+                  label="Pin Current Folder"
+                  icon={PinIcon}
+                  onClick={() => setShowPinFolderPrompt(true)}
+                  disabled={activeActionCount > 0}
+                />
+              </ToolbarGroup>
+              <ToolbarSeparator />
+              <ToolbarGroup label="Selected item">
+                <ToolbarButton
+                  label="Download Selected"
+                  icon={DownloadIcon}
+                  onClick={() => {
+                    const target = selectedEntries[0];
+                    if (!target) {
+                      return;
                     }
-                    await refreshStorages();
-                  }, {
-                    successMessage: `Pinned ${selectedFolders.length} folder(s)`,
-                    errorMessage: "Failed to pin selected folders"
-                  });
-                }}
-                disabled={activeActionCount > 0 || selectedFolders.length === 0}
-              >
-                Bulk Pin ({selectedFolders.length})
-              </button>
-              <button
-                className="rounded border border-rose-500/60 bg-rose-500/10 px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => setBulkDeleteTargets(selectedEntries)}
-                disabled={activeActionCount > 0 || selectedEntries.length === 0}
-              >
-                Bulk Delete ({selectedEntries.length})
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => {
-                  if (!activeTab) return;
-                  setTabs((current) =>
-                    current.map((tab) =>
-                      tab.id === activeTab.id ? { ...tab, selectedPaths: entries.map((entry) => entry.path) } : tab
-                    )
-                  );
-                }}
-                disabled={activeActionCount > 0 || !activeTab || entries.length === 0}
-              >
-                Select All ({entries.length})
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => {
-                  if (!activeTab) return;
-                  setTabs((current) =>
-                    current.map((tab) => (tab.id === activeTab.id ? { ...tab, selectedPaths: [] } : tab))
-                  );
-                }}
-                disabled={activeActionCount > 0 || !activeTab || selectedEntries.length === 0}
-              >
-                Clear Selection
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() =>
-                  setBulkTransferRequest({
-                    mode: "copy"
-                  })
-                }
-                disabled={activeActionCount > 0 || selectedEntries.length === 0 || !activeTab}
-              >
-                Bulk Copy ({selectedEntries.length})
-              </button>
-              <button
-                className="ui-border rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() =>
-                  setBulkTransferRequest({
-                    mode: "move"
-                  })
-                }
-                disabled={activeActionCount > 0 || selectedEntries.length === 0 || !activeTab}
-              >
-                Bulk Move ({selectedEntries.length})
-              </button>
+                    const zipFlag = target.type === "folder" ? "&zip=1" : "";
+                    const url = `/api/fs/download?storageId=${encodeURIComponent(target.storageId)}&path=${encodeURIComponent(target.path)}${zipFlag}`;
+                    window.open(url, "_blank", "noopener,noreferrer");
+                  }}
+                  disabled={selectedEntries.length !== 1 || activeActionCount > 0}
+                />
+                <ToolbarButton
+                  label="Extract Selected"
+                  icon={ArchiveIcon}
+                  onClick={() => {
+                    if (!selectedArchive) {
+                      return;
+                    }
+                    setExtractArchiveRequest({
+                      storageId: selectedArchive.storageId,
+                      archivePath: selectedArchive.path,
+                      destinationPath: activeTab?.currentPath ?? "/"
+                    });
+                  }}
+                  disabled={!selectedArchive || activeActionCount > 0}
+                />
+                <ToolbarButton
+                  label="Validate Sizes"
+                  icon={ValidateIcon}
+                  onClick={() => {
+                    if (!activeTab) {
+                      return;
+                    }
+                    void executeAction(async () => {
+                      const report = await validateSizes(activeTab.storageId, activeTab.currentPath);
+                      await loadEntries();
+                      pushToast(
+                        `Validated ${report.totalEntries} items (${report.totalFiles} files, ${report.totalFolders} folders)`,
+                        "info"
+                      );
+                    }, {
+                      errorMessage: "Failed to validate sizes"
+                    });
+                  }}
+                  disabled={!activeTab || activeActionCount > 0}
+                />
+              </ToolbarGroup>
+              <ToolbarSeparator />
+              <ToolbarGroup label="Selection">
+                <ToolbarButton
+                  label="Select All"
+                  icon={SquareCheckIcon}
+                  count={visibleEntries.length}
+                  onClick={() => {
+                    if (!activeTab) return;
+                    setTabs((current) =>
+                      current.map((tab) =>
+                        tab.id === activeTab.id ? { ...tab, selectedPaths: visibleEntries.map((entry) => entry.path) } : tab
+                      )
+                    );
+                  }}
+                  disabled={activeActionCount > 0 || !activeTab || visibleEntries.length === 0}
+                />
+                <ToolbarButton
+                  label="Clear Selection"
+                  icon={ClearSelectionIcon}
+                  onClick={() => {
+                    if (!activeTab) return;
+                    setTabs((current) =>
+                      current.map((tab) => (tab.id === activeTab.id ? { ...tab, selectedPaths: [] } : tab))
+                    );
+                  }}
+                  disabled={activeActionCount > 0 || !activeTab || selectedEntries.length === 0}
+                />
+              </ToolbarGroup>
+              <ToolbarSeparator />
+              <ToolbarGroup label="Bulk actions">
+                <ToolbarButton
+                  label="Bulk Copy"
+                  icon={CopyIcon}
+                  count={selectedEntries.length}
+                  onClick={() =>
+                    setBulkTransferRequest({
+                      mode: "copy"
+                    })
+                  }
+                  disabled={activeActionCount > 0 || selectedEntries.length === 0 || !activeTab}
+                />
+                <ToolbarButton
+                  label="Bulk Move"
+                  icon={MoveIcon}
+                  count={selectedEntries.length}
+                  onClick={() =>
+                    setBulkTransferRequest({
+                      mode: "move"
+                    })
+                  }
+                  disabled={activeActionCount > 0 || selectedEntries.length === 0 || !activeTab}
+                />
+                <ToolbarButton
+                  label="Bulk Pin"
+                  icon={PinIcon}
+                  count={selectedFolders.length}
+                  onClick={() => {
+                    void executeAction(async () => {
+                      for (const folder of selectedFolders) {
+                        await apiSend(`/api/storages/${folder.storageId}/pins`, "POST", {
+                          path: folder.path,
+                          label: folder.name
+                        });
+                      }
+                      await refreshStorages();
+                    }, {
+                      successMessage: `Pinned ${selectedFolders.length} folder(s)`,
+                      errorMessage: "Failed to pin selected folders"
+                    });
+                  }}
+                  disabled={activeActionCount > 0 || selectedFolders.length === 0}
+                />
+                <ToolbarButton
+                  label="Bulk Delete"
+                  icon={TrashIcon}
+                  tone="danger"
+                  count={selectedEntries.length}
+                  onClick={() => setBulkDeleteTargets(selectedEntries)}
+                  disabled={activeActionCount > 0 || selectedEntries.length === 0}
+                />
+              </ToolbarGroup>
+              <ToolbarSeparator />
+              <ViewMenu
+                mode={activeViewMode}
+                iconSize={activeIconSize}
+                sortKey={sortKey}
+                sortDir={sortDir}
+                groupBy={groupBy}
+                hiddenColumns={hiddenColumns}
+                onModeChange={onViewModeChange}
+                onIconSizeChange={onIconSizeChange}
+                onSortChange={onSortChange}
+                onGroupByChange={onGroupByChange}
+                onToggleColumn={onToggleColumn}
+                onApplyTemplate={onApplyTemplate}
+              />
               <input
                 ref={uploadInputRef}
                 type="file"
@@ -945,7 +1158,17 @@ export const App = (): JSX.Element => {
           </div>
 
           <ExplorerTable
-            entries={entries}
+            entries={visibleEntries}
+            groups={groupedEntries}
+            groupBy={groupBy}
+            collapsedGroups={collapsedGroups}
+            onToggleGroup={onToggleGroup}
+            onSelectGroup={onSelectGroup}
+            sortKey={sortKey}
+            sortDir={sortDir}
+            onSortHeader={onSortHeader}
+            hiddenColumns={hiddenColumns}
+            storageName={storageName}
             loading={loadingEntries}
             error={entriesError}
             selectedPaths={selectedPaths}
@@ -955,25 +1178,44 @@ export const App = (): JSX.Element => {
             onRetry={() => {
               void loadEntries();
             }}
+            onNavigateUp={
+              activeTab && normalizePath(activeTab.currentPath) !== "/"
+                ? () => navigate(activeTab.storageId, parentPath(activeTab.currentPath))
+                : null
+            }
+            openMode={openMode}
+            viewMode={activeViewMode}
+            iconSize={activeIconSize}
+            onIconSizeChange={onIconSizeChange}
             onOpen={onOpenEntry}
-            onSelect={(entry, multi) => {
+            onSetSelection={(paths) => {
               if (!activeTab) return;
               setTabs((current) =>
-                current.map((tab) => {
-                  if (tab.id !== activeTab.id) {
-                    return tab;
-                  }
-                  if (!multi) {
-                    return { ...tab, selectedPaths: [entry.path] };
-                  }
-                  const exists = tab.selectedPaths.includes(entry.path);
-                  return {
-                    ...tab,
-                    selectedPaths: exists
-                      ? tab.selectedPaths.filter((path) => path !== entry.path)
-                      : [...tab.selectedPaths, entry.path]
-                  };
-                })
+                current.map((tab) => (tab.id === activeTab.id ? { ...tab, selectedPaths: paths } : tab))
+              );
+            }}
+            onClearSelection={() => {
+              if (!activeTab) return;
+              setTabs((current) =>
+                current.map((tab) => (tab.id === activeTab.id ? { ...tab, selectedPaths: [] } : tab))
+              );
+            }}
+            onSelect={(entry, mode) => {
+              if (!activeTab) return;
+              if (mode !== "range") {
+                selectionAnchorRef.current = entry.path;
+              }
+              const visiblePaths = visibleEntries.map((item) => item.path);
+              const anchor = selectionAnchorRef.current;
+              setTabs((current) =>
+                current.map((tab) =>
+                  tab.id === activeTab.id
+                    ? {
+                        ...tab,
+                        selectedPaths: applySelection(tab.selectedPaths, visiblePaths, entry.path, mode, anchor)
+                      }
+                    : tab
+                )
               );
             }}
             onPinFolder={async (entry) => {
@@ -1036,25 +1278,48 @@ export const App = (): JSX.Element => {
         }}
       />
 
-      <BaseModal title="File Preview" open={Boolean(previewTarget)} onClose={() => setPreviewTarget(null)}>
-        <p className="text-sm">
-          Preview for <strong>{previewTarget?.name}</strong>
-        </p>
-        {previewTarget ? (
-          <a
-            className="mt-3 inline-block rounded bg-emerald-700 px-3 py-2 text-white"
-            href={`/api/fs/download?storageId=${encodeURIComponent(previewTarget.storageId)}&path=${encodeURIComponent(previewTarget.path)}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open / Download
-          </a>
-        ) : null}
+      <FileViewerModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+        onSaved={() => void loadEntries()}
+      />
+
+      <BaseModal title="Settings" open={settingsOpen} onClose={() => setSettingsOpen(false)}>
+        <fieldset className="mt-6">
+          <legend className="mb-2 font-semibold">Open items with</legend>
+          <label className="flex items-center gap-2 py-1">
+            <input
+              type="radio"
+              name="open-mode"
+              value="double-click"
+              checked={openMode === "double-click"}
+              onChange={() => {
+                setOpenMode("double-click");
+                writeOpenMode("double-click");
+              }}
+            />
+            Double-click (a single click selects)
+          </label>
+          <label className="flex items-center gap-2 py-1">
+            <input
+              type="radio"
+              name="open-mode"
+              value="single-click"
+              checked={openMode === "single-click"}
+              onChange={() => {
+                setOpenMode("single-click");
+                writeOpenMode("single-click");
+              }}
+            />
+            Single-click on the name (Ctrl or Shift click selects)
+          </label>
+        </fieldset>
       </BaseModal>
 
       <TasksZone
         open={tasksOpen}
         tasks={tasks}
+        storages={storages}
         onClose={() => setTasksOpen(false)}
         onCancel={async (taskId) => {
           await executeAction(async () => {
@@ -1075,6 +1340,7 @@ export const App = (): JSX.Element => {
         onClearCompleted={async () => {
           await executeAction(async () => {
             await apiSend("/api/tasks/completed", "DELETE");
+            setTasks((current) => current.filter((task) => task.status !== "completed"));
             pushToast("Completed tasks cleared", "info");
           }, {
             errorMessage: "Failed to clear completed tasks"

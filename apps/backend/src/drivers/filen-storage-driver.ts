@@ -73,7 +73,7 @@ export const mapFilenError = (error: unknown, phase: "login" | "operation", twoF
 
 export class FilenStorageDriver implements StorageDriver {
   readonly provider = "filen" as const;
-  // Logged-in SDK instances keyed by storage id and credentials. Session persistence across restarts is not implemented.
+  // Logged-in SDK instances keyed by storage id and credentials. Sessions are held in memory, so a restart requires logging in again.
   private readonly sessions = new Map<string, Promise<FilenSdk>>();
 
   constructor(private readonly createSdk: SdkFactory = () => new FilenSDK({ connectToSocket: false })) {}
@@ -262,13 +262,13 @@ export class FilenStorageDriver implements StorageDriver {
     await this.run(storage, (sdk, config) => sdk.fs().mkdir({ path: this.toRemote(config, path) }));
   }
 
-  // Only files are copied. Folder copy is not implemented.
   async copy(storage: StorageConfig, sourcePath: string, destinationPath: string): Promise<void> {
     await this.run(storage, async (sdk, config) => {
       const source = this.toRemote(config, sourcePath);
       const stat = await sdk.fs().stat({ path: source });
       if (stat.type === "directory") {
-        throw new DriverError("UNKNOWN", "Copying folders on Filen is not supported yet");
+        await sdk.fs().cp({ from: source, to: this.toRemote(config, destinationPath) });
+        return;
       }
       const content = await sdk.fs().readFile({ path: source });
       await sdk.fs().writeFile({ path: this.toRemote(config, destinationPath), content });

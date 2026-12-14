@@ -1,16 +1,18 @@
-import type { TaskItem } from "@mfm/shared";
+import type { StorageConfig, TaskItem } from "@mfm/shared";
 import { formatBytes } from "../../lib/format";
+import { AccentContour } from "../ui/AccentContour";
 
 interface TasksZoneProps {
   open: boolean;
   tasks: TaskItem[];
+  storages: StorageConfig[];
   onClose: () => void;
   onCancel: (taskId: string) => void;
   onRetry: (taskId: string) => void;
   onClearCompleted: () => void;
 }
 
-export const TasksZone = ({ open, tasks, onClose, onCancel, onRetry, onClearCompleted }: TasksZoneProps): JSX.Element | null => {
+export const TasksZone = ({ open, tasks, storages, onClose, onCancel, onRetry, onClearCompleted }: TasksZoneProps): JSX.Element | null => {
   if (!open) {
     return null;
   }
@@ -20,27 +22,32 @@ export const TasksZone = ({ open, tasks, onClose, onCancel, onRetry, onClearComp
       <header className="mb-2 flex items-center justify-between">
         <h3 className="font-display text-lg">Tasks Zone</h3>
         <div className="flex gap-2">
-          <button className="ui-border rounded border px-2 py-1 text-xs" onClick={onClearCompleted}>
+          <button className="btn btn-secondary btn-sm" onClick={onClearCompleted}>
             Clear Completed
           </button>
-          <button className="ui-border rounded border px-2 py-1 text-xs" onClick={onClose}>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}>
             Close
           </button>
         </div>
       </header>
       <div className="h-[calc(100%-50px)] space-y-2 overflow-auto overscroll-contain">
         {tasks.map((task) => (
-          <article key={task.id} className="ui-border rounded-xl border bg-black/5 p-2 text-sm">
+          <AccentContour
+            as="article"
+            key={task.id}
+            accentColor={storages.find((storage) => storage.id === task.storageId)?.accentColor}
+            className="rounded-xl border ui-fill p-2 text-sm"
+          >
             <div className="mb-1 flex items-center justify-between">
               <strong>{task.title}</strong>
-              <span className="rounded bg-black/10 px-2 py-0.5 text-xs">{task.status}</span>
+              <span className="rounded ui-fill-strong px-2 py-0.5 text-xs">{task.status}</span>
             </div>
             <p className="ui-muted mb-1 text-xs">
               {task.sourcePath ?? "-"}{" -> "}{task.destinationPath ?? "-"}
             </p>
-            <div className="mb-1 h-2 rounded-full bg-black/15">
+            <div className="mb-1 h-2 rounded-full ui-fill-strong">
               <div
-                className="h-2 rounded-full bg-emerald-500"
+                className="h-2 rounded-full bg-success"
                 style={{ width: `${Math.min(task.progress.percent, 100)}%` }}
               />
             </div>
@@ -56,17 +63,17 @@ export const TasksZone = ({ open, tasks, onClose, onCancel, onRetry, onClearComp
             </div>
             <div className="mt-1 flex gap-2">
               {task.status === "running" ? (
-                <button className="ui-border rounded border px-2 py-1 text-xs" onClick={() => onCancel(task.id)}>
+                <button className="btn btn-secondary btn-sm" onClick={() => onCancel(task.id)}>
                   Cancel
                 </button>
               ) : null}
               {task.status === "failed" ? (
-                <button className="ui-border rounded border px-2 py-1 text-xs" onClick={() => onRetry(task.id)}>
+                <button className="btn btn-secondary btn-sm" onClick={() => onRetry(task.id)}>
                   Retry
                 </button>
               ) : null}
             </div>
-          </article>
+          </AccentContour>
         ))}
         {tasks.length === 0 ? <p className="ui-muted text-sm">No tasks yet.</p> : null}
       </div>

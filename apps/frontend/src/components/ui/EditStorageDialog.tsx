@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { DriverMetadata, StorageConfig } from "@mfm/shared";
 import { BaseModal } from "./BaseModal";
+import { AccentContourPreview } from "./AccentContour";
+import { DEFAULT_STORAGE_ACCENT } from "../../lib/accent";
 
 interface EditStorageDialogProps {
   open: boolean;
@@ -13,7 +15,7 @@ interface EditStorageDialogProps {
 export const EditStorageDialog = ({ open, storage, drivers, onClose, onSave }: EditStorageDialogProps): JSX.Element | null => {
   const [name, setName] = useState("");
   const [mountPath, setMountPath] = useState("/");
-  const [accentColor, setAccentColor] = useState("#38bdf8");
+  const [accentColor, setAccentColor] = useState(DEFAULT_STORAGE_ACCENT);
   const [remark, setRemark] = useState("");
   const [options, setOptions] = useState<Record<string, unknown>>({});
   const [disabled, setDisabled] = useState(false);
@@ -37,7 +39,7 @@ export const EditStorageDialog = ({ open, storage, drivers, onClose, onSave }: E
 
     setName(storage.name);
     setMountPath(storage.mountPath);
-    setAccentColor(String(storage.accentColor || "#38bdf8"));
+    setAccentColor(String(storage.accentColor || DEFAULT_STORAGE_ACCENT));
     setRemark(storage.remark ?? "");
     setOptions((storage.options as Record<string, unknown>) ?? {});
     setDisabled(storage.disabled);
@@ -109,18 +111,19 @@ export const EditStorageDialog = ({ open, storage, drivers, onClose, onSave }: E
           <div className="flex items-center gap-2">
             <input
               type="color"
-              className="h-9 w-14 cursor-pointer rounded border border-[var(--border-main)] bg-transparent p-1"
-              value={/^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : "#38bdf8"}
+              className="h-9 w-14 cursor-pointer rounded border border-border bg-transparent p-1"
+              value={/^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : DEFAULT_STORAGE_ACCENT}
               onChange={(event) => setAccentColor(event.target.value)}
             />
             <input
               className="ui-input w-full rounded-lg border px-3 py-2 font-mono text-xs"
               value={accentColor}
               onChange={(event) => setAccentColor(event.target.value)}
-              placeholder="#38bdf8"
+              placeholder="#RRGGBB"
             />
           </div>
           <p className="ui-muted mt-1 text-xs">Pick any color for this storage marker.</p>
+          <AccentContourPreview accentColor={accentColor} />
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold">Note (optional)</label>
@@ -161,7 +164,7 @@ export const EditStorageDialog = ({ open, storage, drivers, onClose, onSave }: E
           </div>
         ))}
 
-        {error ? <p className="text-xs text-rose-500">{error}</p> : null}
+        {error ? <p className="text-xs text-danger">{error}</p> : null}
       </div>
     </BaseModal>
   );

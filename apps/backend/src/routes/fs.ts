@@ -3,13 +3,69 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
+import mime from "mime-types";
 import type { FileSystemEntry, StorageConfig } from "@mfm/shared";
 import type { AppContext } from "../app-context.js";
 import { toDriverError } from "../drivers/driver-error.js";
 import { LocalStorageDriver } from "../drivers/local-storage-driver.js";
 import type { StorageDriver } from "../drivers/storage-driver.js";
+import { parseByteRange } from "../utils/byte-range.js";
 
 const execFileAsync = promisify(execFile);
+
+// Drivers return whole files, and a video player sends one Range request per seek or buffer step.
+// Keep recently read files briefly so those requests do not download the same file again.
+const RANGE_CACHE_TTL_MS = 60_000;
+const RANGE_CACHE_MAX_BYTES = 512 * 1024 * 1024;
+const rangeCache = new Map<string, { data: Buffer; expiresAt: number }>();
+
+const readForRange = async (storage: StorageConfig, driver: StorageDriver, path: string): Promise<Buffer> => {
+  const key = `${storage.id}\u0000${path}`;
+  const now = Date.now();
+  for (const [cachedKey, entry] of rangeCache) {
+    if (entry.expiresAt <= now) {
+      rangeCache.delete(cachedKey);
+    }
+  }
+
+  const cached = rangeCache.get(key);
+  if (cached) {
+    return cached.data;
+  }
+
+  const data = await driver.download(storage, path);
+  if (data.length <= RANGE_CACHE_MAX_BYTES) {
+    rangeCache.set(key, { data, expiresAt: now + RANGE_CACHE_TTL_MS });
+    let totalBytes = 0;
+    for (const entry of rangeCache.values()) {
+      totalBytes += entry.data.length;
+    }
+    for (const [cachedKey, entry] of rangeCache) {
+      if (totalBytes <= RANGE_CACHE_MAX_BYTES) {
+        break;
+      }
+      rangeCache.delete(cachedKey);
+      totalBytes -= entry.data.length;
+    }
+  }
+  return data;
+};
+
+// Inline responses are only used for images, videos, and text. Anything else is served as plain text so a
+// file cannot run as HTML on this origin.
+const inlineContentType = (name: string): string => {
+  const type = mime.lookup(name);
+  if (type && (type.startsWith("image/") || type.startsWith("video/"))) {
+    return type;
+  }
+  return "text/plain; charset=utf-8";
+};
+
+const contentDisposition = (kind: "attachment" | "inline", name: string): string => {
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  const utf8 = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+};
 
 const isArchivePath = (path: string): boolean =>
   /\.(zip|7z|rar|tar|tgz|tar\.gz|tbz2|tar\.bz2|txz|tar\.xz|gz|bz2|xz)$/i.test(path);
@@ -79,59 +135,53 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     return { ok: true, data: withFolderSizes };
   });
 
-  const inFlightFolderSizes = new Map<string, string>();
+  const inFlightFolderSizes = new Set<string>();
   const unavailableFolderSizes = new Set<string>();
 
+  // Sizes are indexed in the background. The result is pushed to the browser on the tasks stream as a "folder-size" event.
+  // refresh=1 ignores the saved size and rescans; the previous value stays visible until the new one arrives.
   app.get("/api/fs/folder-size", async (request, reply) => {
-    const query = request.query as { storageId?: string; path?: string };
+    const query = request.query as { storageId?: string; path?: string; refresh?: string };
     if (!query.storageId || !query.path) {
       return reply.status(400).send({ ok: false, error: "storageId and path are required" });
     }
 
-    const storage = ctx.storageService.mustFind(query.storageId);
+    const { storageId, path } = { storageId: query.storageId, path: query.path };
+    const storage = ctx.storageService.mustFind(storageId);
     const driver = ctx.drivers.resolve(storage);
-    const key = `${query.storageId}:${query.path}`;
+    const key = `${storageId}:${path}`;
 
-    const cached = ctx.folderSizeCache.get(query.storageId, query.path);
-    if (cached !== null) {
-      return { ok: true, data: { sizeBytes: cached, cached: true } };
-    }
-
-    if (unavailableFolderSizes.has(key)) {
-      return { ok: true, data: { sizeBytes: null, cached: false, unavailable: true } };
-    }
-
-    const pendingTaskId = inFlightFolderSizes.get(key);
-    if (pendingTaskId) {
-      return { ok: true, data: { sizeBytes: null, cached: false, taskId: pendingTaskId } };
-    }
-
-    const task = ctx.taskManager.createTask("folder-size-scan", `Scan size ${query.path}`, query.path);
-    task.storageId = query.storageId;
-    inFlightFolderSizes.set(key, task.id);
-    void (async () => {
-      try {
-        task.status = "running";
-        ctx.taskManager.touch(task);
-        const size = await driver.folderSize(storage, query.path!);
-        ctx.folderSizeCache.set(query.storageId!, query.path!, size);
-        task.status = "completed";
-        task.progress.percent = 100;
-        task.progress.totalBytes = size;
-        task.progress.bytesTransferred = size;
-        ctx.taskManager.touch(task);
-      } catch (error) {
-        unavailableFolderSizes.add(key);
-        task.status = "failed";
-        task.errorLog = error instanceof Error ? error.message : String(error);
-        ctx.taskManager.touch(task);
-      } finally {
-        inFlightFolderSizes.delete(key);
-        await ctx.persist();
+    if (query.refresh !== "1") {
+      const cached = ctx.folderSizeCache.get(storageId, path);
+      if (cached !== null) {
+        return { ok: true, data: { sizeBytes: cached, cached: true } };
       }
-    })();
 
-    return { ok: true, data: { sizeBytes: null, cached: false, taskId: task.id } };
+      if (unavailableFolderSizes.has(key)) {
+        return { ok: true, data: { sizeBytes: null, cached: false, unavailable: true } };
+      }
+    }
+
+    if (!inFlightFolderSizes.has(key)) {
+      inFlightFolderSizes.add(key);
+      void (async () => {
+        try {
+          const size = await driver.folderSize(storage, path);
+          ctx.folderSizeCache.set(storageId, path, size);
+          unavailableFolderSizes.delete(key);
+          ctx.folderSizeCache.publish({ storageId, path, sizeBytes: size, unavailable: false });
+        } catch (error) {
+          request.log.warn({ err: error, storageId, path }, "Folder size scan failed");
+          unavailableFolderSizes.add(key);
+          ctx.folderSizeCache.publish({ storageId, path, sizeBytes: null, unavailable: true });
+        } finally {
+          inFlightFolderSizes.delete(key);
+          await ctx.persist();
+        }
+      })();
+    }
+
+    return { ok: true, data: { sizeBytes: null, cached: false, pending: true } };
   });
 
   app.post("/api/fs/mkdir", async (request, reply) => {
@@ -408,7 +458,7 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
   });
 
   app.get("/api/fs/download", async (request, reply) => {
-    const query = request.query as { storageId?: string; path?: string; zip?: string };
+    const query = request.query as { storageId?: string; path?: string; zip?: string; disposition?: string };
     if (!query.storageId || !query.path) {
       return reply.status(400).send({ ok: false, error: "storageId and path required" });
     }
@@ -417,9 +467,28 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     const driver = ctx.drivers.resolve(storage);
 
     if (query.zip !== "1") {
-      const data = await driver.download(storage, query.path);
-      reply.header("Content-Type", "application/octet-stream");
-      reply.header("Content-Disposition", `attachment; filename=\"${basename(query.path)}\"`);
+      const name = basename(query.path);
+      const inline = query.disposition === "inline";
+      const range = request.headers.range;
+      const data = range ? await readForRange(storage, driver, query.path) : await driver.download(storage, query.path);
+
+      reply.header("Accept-Ranges", "bytes");
+      reply.header("Content-Type", inline ? inlineContentType(name) : "application/octet-stream");
+      reply.header("Content-Disposition", contentDisposition(inline ? "inline" : "attachment", name));
+      reply.header("X-Content-Type-Options", "nosniff");
+      if (inline) {
+        reply.header("Content-Security-Policy", "sandbox");
+      }
+
+      const span = parseByteRange(range, data.length);
+      if (span === "unsatisfiable") {
+        reply.header("Content-Range", `bytes */${data.length}`);
+        return reply.status(416).send();
+      }
+      if (span) {
+        reply.header("Content-Range", `bytes ${span.start}-${span.end}/${data.length}`);
+        return reply.status(206).send(data.subarray(span.start, span.end + 1));
+      }
       return reply.send(data);
     }
 

@@ -78,22 +78,54 @@ MFileManager/
 
 ## Quick Start
 
+Run these from the repository root. You need two terminals: one for the backend and one for the frontend.
+
+### 1. Install and build
+
 ```bash
 npm install
 npm run build
 ```
 
-Run backend:
+### 2. Start the backend (terminal 1)
+
+The backend reads its settings from environment variables. It needs a data folder and an admin account on every start.
 
 ```bash
-npm run dev -w @mfm/backend
+mkdir -p data
+DATA_DIR="$PWD/data" ADMIN_USERNAME=admin ADMIN_PASSWORD='choose-a-password' npm run dev -w @mfm/backend
 ```
 
-Run frontend:
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `ADMIN_USERNAME` | Yes | Login name |
+| `ADMIN_PASSWORD` | Yes* | Login password |
+| `ADMIN_PASSWORD_FILE` | Yes* | Path to a file that contains the password. Use instead of `ADMIN_PASSWORD` |
+| `DATA_DIR` | Recommended locally | Folder for the database, session secret, and storage config. Defaults to `/app/data`, which exists only inside the Docker container |
+| `PORT` | No | Backend port. Default `3400` |
+| `SESSION_TTL` | No | Session length, for example `12h` or `7d`. Default `7d` |
+
+\* Set one of `ADMIN_PASSWORD` or `ADMIN_PASSWORD_FILE`.
+
+The admin account is updated from these variables on every start. Changing the password variable changes the login password the next time the backend starts.
+
+### 3. Start the frontend (terminal 2)
 
 ```bash
 npm run dev -w @mfm/frontend
 ```
+
+The Vite dev server runs on port `5173` and forwards `/api` requests to the backend on port `3400`.
+
+### 4. Sign in
+
+Open http://localhost:5173 and sign in with `ADMIN_USERNAME` and the password you set.
+
+### Troubleshooting
+
+- `ENOENT: ... mkdir '/app/data'`: set `DATA_DIR` as shown in step 2.
+- Backend exits with "Missing ADMIN_USERNAME or ADMIN_PASSWORD": set both admin variables in the same command.
+- Login page cannot reach the server: check that the backend is running on port `3400`.
 
 ## Agent Installation
 

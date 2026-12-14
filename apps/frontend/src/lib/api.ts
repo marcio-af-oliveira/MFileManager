@@ -1,4 +1,11 @@
-import type { DriverMetadata, FileSystemEntry, SearchResult, StorageConfig, TaskItem } from "@mfm/shared";
+import type {
+  DriverFieldOption,
+  DriverMetadata,
+  FileSystemEntry,
+  SearchResult,
+  StorageConfig,
+  TaskItem
+} from "@mfm/shared";
 
 const readErrorMessage = async (response: Response): Promise<string> => {
   const text = await response.text();
@@ -47,8 +54,14 @@ export const apiSend = async <T>(url: string, method: string, body?: unknown): P
 export const listEntries = (storageId: string, path: string): Promise<FileSystemEntry[]> =>
   apiGet(`/api/fs/list?storageId=${encodeURIComponent(storageId)}&path=${encodeURIComponent(path)}`);
 
-export const requestFolderSize = (storageId: string, path: string): Promise<{ sizeBytes: number | null; cached: boolean; taskId?: string; unavailable?: boolean }> =>
-  apiGet(`/api/fs/folder-size?storageId=${encodeURIComponent(storageId)}&path=${encodeURIComponent(path)}`);
+export const requestFolderSize = (
+  storageId: string,
+  path: string,
+  refresh = false
+): Promise<{ sizeBytes: number | null; cached: boolean; pending?: boolean; unavailable?: boolean }> =>
+  apiGet(
+    `/api/fs/folder-size?storageId=${encodeURIComponent(storageId)}&path=${encodeURIComponent(path)}${refresh ? "&refresh=1" : ""}`
+  );
 
 export const validateSizes = (
   storageId: string,
@@ -62,6 +75,28 @@ export const extractArchive = (
   destinationPath: string
 ): Promise<unknown> =>
   apiSend("/api/fs/extract", "POST", { storageId, archivePath, destinationPath });
+
+// `inline` asks for a browser-viewable response (image, video, or text). Without it the file downloads.
+export const fileContentUrl = (storageId: string, path: string, inline: boolean): string =>
+  `/api/fs/download?storageId=${encodeURIComponent(storageId)}&path=${encodeURIComponent(path)}${inline ? "&disposition=inline" : ""}`;
+
+export const saveTextFile = async (storageId: string, path: string, text: string): Promise<void> => {
+  const slash = path.lastIndexOf("/");
+  const directory = slash <= 0 ? "/" : path.slice(0, slash);
+  const name = path.slice(slash + 1);
+
+  const formData = new FormData();
+  formData.append("files", new Blob([text], { type: "text/plain" }), name);
+
+  const response = await fetch(
+    `/api/fs/upload?storageId=${encodeURIComponent(storageId)}&path=${encodeURIComponent(directory)}`,
+    { method: "POST", body: formData, credentials: "include" }
+  );
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response));
+  }
+  await response.json();
+};
 
 export const listStorages = (): Promise<StorageConfig[]> => apiGet("/api/storages");
 
@@ -78,7 +113,9 @@ export const fetchTasks = (): Promise<TaskItem[]> => apiGet("/api/tasks");
 
 export const listStorageDrivers = (): Promise<DriverMetadata[]> => apiGet("/api/storages/drivers");
 
-export const testStorageConfig = (payload: Record<string, unknown>): Promise<{ success: boolean; message: string }> =>
+export const testStorageConfig = (
+  payload: Record<string, unknown>
+): Promise<{ success: boolean; message: string; mountOptions?: DriverFieldOption[] }> =>
   apiSend("/api/storages/test", "POST", payload);
 
 export const createStorage = (payload: Record<string, unknown>): Promise<StorageConfig> =>
@@ -101,8 +138,4 @@ export const authLogin = (username: string, password: string): Promise<{ usernam
 
 export const authLogout = (): Promise<boolean> => apiSend("/api/auth/logout", "POST");
 
-export const authMe = (): Promise<{ username: string; theme: { mode: "light" | "dark" | "system" } }> =>
-  apiGet("/api/auth/me");
-
-export const saveThemeMode = (mode: "light" | "dark" | "system"): Promise<{ mode: "light" | "dark" | "system" }> =>
-  apiSend("/api/settings/theme", "PATCH", { mode });
+export const authMe = (): Promise<{ username: string }> => apiGet("/api/auth/me");

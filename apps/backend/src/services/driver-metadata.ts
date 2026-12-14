@@ -215,11 +215,64 @@ export const DRIVER_METADATA: DriverMetadata[] = [
     ]
   },
   {
-    provider: "gdrive",
-    displayName: "Google Drive",
-    description: "Scaffolded connector (not fully implemented)",
+    provider: "koofr",
+    displayName: "Koofr",
+    description: "Koofr account over the REST API, with real usage reporting",
     icon: "cloud",
     implemented: true,
+    capabilities: {
+      canRead: true,
+      canWrite: true,
+      canCopyNative: true,
+      canMoveNative: true,
+      supportsRange: false,
+      supportsThumbnail: false,
+      supportsOfflineDownload: false,
+      supportsUsage: true
+    },
+    fields: [
+      { key: "email", label: "Koofr email", type: "text", required: true },
+      {
+        key: "applicationPassword",
+        label: "Application password",
+        type: "password",
+        required: true,
+        helpText: "Create this in Koofr preferences under Passwords. It is not your account password."
+      },
+      {
+        key: "baseUrl",
+        label: "Service URL",
+        type: "text",
+        required: false,
+        defaultValue: "https://app.koofr.net",
+        placeholder: "https://app.koofr.net",
+        helpText: "Change only for Koofr-compatible services such as Digi Storage"
+      },
+      {
+        key: "mountId",
+        label: "Mount",
+        type: "select",
+        required: false,
+        defaultValue: "",
+        helpText: "Filled after Test connection. Leave empty to use Primary storage."
+      },
+      {
+        key: "rootFolder",
+        label: "Root folder",
+        type: "text",
+        required: false,
+        defaultValue: "/",
+        placeholder: "/",
+        helpText: "Folder inside the mount used as the root"
+      }
+    ]
+  },
+  {
+    provider: "gdrive",
+    displayName: "Google Drive",
+    description: "Google Drive connector (hidden until integration tests pass)",
+    icon: "cloud",
+    implemented: false,
     capabilities: { ...readWriteCaps, supportsUsage: false },
     fields: [
       { key: "clientId", label: "OAuth client ID", type: "text", required: true },
@@ -238,9 +291,9 @@ export const DRIVER_METADATA: DriverMetadata[] = [
   {
     provider: "onedrive",
     displayName: "OneDrive / SharePoint",
-    description: "Scaffolded connector (not fully implemented)",
+    description: "OneDrive connector (hidden until integration tests pass)",
     icon: "cloud",
-    implemented: true,
+    implemented: false,
     capabilities: { ...readWriteCaps, supportsUsage: false },
     fields: [
       { key: "tenantId", label: "Tenant ID", type: "text", required: true },

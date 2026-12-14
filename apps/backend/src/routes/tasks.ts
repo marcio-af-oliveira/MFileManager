@@ -17,9 +17,13 @@ export const registerTaskRoutes = (app: FastifyInstance, ctx: AppContext): void 
       const type = kind === "created" ? "task-created" : kind === "updated" ? "task-updated" : "task-removed";
       reply.raw.write(`data: ${JSON.stringify({ type, task })}\n\n`);
     });
+    const unsubscribeSizes = ctx.folderSizeCache.onUpdate((update) => {
+      reply.raw.write(`data: ${JSON.stringify({ type: "folder-size", ...update })}\n\n`);
+    });
 
     reply.raw.on("close", () => {
       unsubscribe();
+      unsubscribeSizes();
       reply.raw.end();
     });
   });

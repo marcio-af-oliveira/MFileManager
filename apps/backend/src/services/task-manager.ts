@@ -39,7 +39,10 @@ export class TaskManager {
   private readonly events = new EventEmitter();
   private readonly cancelled = new Set<string>();
 
-  constructor(private readonly state: PersistedState) {}
+  constructor(private readonly state: PersistedState) {
+    // Folder size scans run in the background and are not user tasks. Drop any saved from earlier versions.
+    this.state.tasks = this.state.tasks.filter((task) => task.type !== "folder-size-scan");
+  }
 
   onEvent(listener: (task: TaskItem, kind: "created" | "updated" | "removed") => void): () => void {
     const created = (task: TaskItem) => listener(task, "created");
@@ -108,8 +111,11 @@ export class TaskManager {
   }
 
   clearCompleted(): void {
-    const survivors = this.state.tasks.filter((t) => t.status !== "completed");
-    this.state.tasks = survivors;
+    const removed = this.state.tasks.filter((t) => t.status === "completed");
+    this.state.tasks = this.state.tasks.filter((t) => t.status !== "completed");
+    for (const task of removed) {
+      this.events.emit("removed", task);
+    }
   }
 
   touch(task: TaskItem): void {

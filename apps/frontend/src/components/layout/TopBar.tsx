@@ -1,7 +1,7 @@
 import type { SearchResult, StorageConfig } from "@mfm/shared";
-import { resolveAccentColor } from "../../lib/accent";
 import { formatBytes } from "../../lib/format";
-import { FileIcon, FolderIcon, SearchIcon, TaskIcon } from "../icons/AppIcons";
+import { CloseIcon, FileIcon, FolderIcon, SearchIcon, TaskIcon } from "../icons/AppIcons";
+import { AccentContour } from "../ui/AccentContour";
 
 interface TopBarProps {
   query: string;
@@ -26,21 +26,39 @@ export const TopBar = ({
   tasksCount,
   onToggleTasks
 }: TopBarProps): JSX.Element => (
-  <header className="ui-panel ui-border relative border-b p-3">
+  <header className="relative border-b border-border py-1">
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative min-w-0 w-full md:min-w-[280px] md:flex-1">
         <SearchIcon className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-muted" />
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && query) {
+              event.preventDefault();
+              setQuery("");
+            }
+          }}
           placeholder="Search across storages"
-          className="ui-input w-full rounded-xl border py-2 pl-8 pr-2"
+          aria-label="Search across storages"
+          className="w-full rounded-none border-0 border-b border-border bg-transparent py-1 pl-7 pr-7 text-text placeholder:text-muted"
         />
+        {query ? (
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            aria-label="Close search"
+            title="Close search"
+            className="btn btn-icon btn-sm absolute right-1 top-1/2 -translate-y-1/2"
+          >
+            <CloseIcon className="h-4 w-4" />
+          </button>
+        ) : null}
       </div>
       <select
         value={searchScope}
         onChange={(event) => setSearchScope(event.target.value)}
-        className="ui-input w-full rounded-xl border px-2 py-2 sm:w-auto"
+        className="w-full rounded-none border-0 border-b border-border bg-transparent py-1 pr-6 text-sm text-text sm:w-auto"
       >
         <option value="all">All Storages</option>
         {storages.map((storage) => (
@@ -49,10 +67,10 @@ export const TopBar = ({
           </option>
         ))}
       </select>
-      <button className="ui-input relative rounded-xl border p-2" onClick={onToggleTasks} aria-label="Toggle tasks">
+      <button className="btn btn-icon relative" onClick={onToggleTasks} aria-label="Toggle tasks">
         <TaskIcon className="h-5 w-5" />
         {tasksCount > 0 ? (
-          <span className="absolute -right-2 -top-2 rounded-full bg-rose-500 px-2 py-0.5 text-xs text-white">
+          <span className="absolute -right-2 -top-2 rounded-full bg-danger px-2 py-0.5 text-xs text-primary-contrast">
             {tasksCount}
           </span>
         ) : null}
@@ -76,9 +94,14 @@ export const TopBar = ({
               <span className="block truncate text-sm font-medium">{result.entry.name}</span>
               <span className="block truncate text-xs text-muted">{result.entry.path}</span>
             </span>
-            <span className="rounded px-2 py-1 text-xs text-white" style={{ backgroundColor: resolveAccentColor(result.accentColor) }}>
+            <AccentContour
+              as="span"
+              accentColor={result.accentColor}
+              active
+              className="rounded-lg border px-2 py-1 text-xs"
+            >
               {result.storageName}
-            </span>
+            </AccentContour>
             <span className="text-xs text-muted">{formatBytes(result.entry.sizeBytes)}</span>
           </button>
         ))}

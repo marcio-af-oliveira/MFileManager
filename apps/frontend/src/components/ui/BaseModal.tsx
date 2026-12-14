@@ -8,6 +8,7 @@ interface BaseModalProps {
   onConfirm?: () => void;
   confirmLabel?: string;
   cancelLabel?: string;
+  wide?: boolean;
   children: ReactNode;
 }
 
@@ -18,6 +19,7 @@ export const BaseModal = ({
   onConfirm,
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
+  wide = false,
   children
 }: BaseModalProps): JSX.Element | null => {
   useEffect(() => {
@@ -49,29 +51,29 @@ export const BaseModal = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 backdrop-blur-sm"
       onMouseDown={onClose}
       role="presentation"
     >
       <div
-        className="ui-panel ui-border w-full max-w-2xl animate-rise rounded-2xl border shadow-pop"
+        className={`ui-panel ui-border w-full ${wide ? "max-w-6xl" : "max-w-2xl"} animate-rise rounded-2xl border shadow-pop`}
         onMouseDown={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
         <header className="ui-border flex items-center justify-between border-b p-4">
           <h2 className="font-display text-xl">{title}</h2>
-          <button className="ui-row-hover rounded-lg p-2" onClick={onClose}>
+          <button className="btn btn-icon" onClick={onClose}>
             <CloseIcon className="h-5 w-5" />
           </button>
         </header>
-        <div className="max-h-[70vh] overflow-auto overscroll-contain p-4">{children}</div>
+        <div className={`${wide ? "max-h-[85vh]" : "max-h-[70vh]"} overflow-auto overscroll-contain p-4`}>{children}</div>
         <footer className="ui-border flex justify-end gap-2 border-t p-4">
-          <button className="ui-border rounded-xl border px-4 py-2" onClick={onClose}>
+          <button className="btn btn-secondary" onClick={onClose}>
             {cancelLabel}
           </button>
           {onConfirm ? (
-            <button className="rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white" onClick={onConfirm}>
+            <button className="btn btn-primary" onClick={onConfirm}>
               {confirmLabel}
             </button>
           ) : null}

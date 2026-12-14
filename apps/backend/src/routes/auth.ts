@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { authLoginSchema, themeSettingsSchema } from "@mfm/shared";
+import { authLoginSchema } from "@mfm/shared";
 import type { AppContext } from "../app-context.js";
 
 const cookieName = "mfm_session";
@@ -56,21 +56,6 @@ export const registerAuthRoutes = (app: FastifyInstance, ctx: AppContext): void 
     if (!session) {
       return reply.status(401).send({ ok: false, error: "Unauthorized" });
     }
-    return {
-      ok: true,
-      data: {
-        username: session.username,
-        theme: { mode: ctx.authService.getThemeMode() }
-      }
-    };
-  });
-
-  app.patch("/api/settings/theme", async (request, reply) => {
-    const parsed = themeSettingsSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.status(400).send({ ok: false, error: parsed.error.message });
-    }
-    ctx.authService.setThemeMode(parsed.data.mode);
-    return { ok: true, data: parsed.data };
+    return { ok: true, data: { username: session.username } };
   });
 };

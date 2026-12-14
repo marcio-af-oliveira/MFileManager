@@ -158,24 +158,4 @@ export class AuthService {
     this.db.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
   }
 
-  getThemeMode(): "light" | "dark" | "system" {
-    const row = this.db.db
-      .prepare("SELECT value FROM app_settings WHERE key = 'theme.mode'")
-      .get() as { value: string } | undefined;
-    return row?.value === "light" || row?.value === "dark" || row?.value === "system"
-      ? row.value
-      : "system";
-  }
-
-  setThemeMode(mode: "light" | "dark" | "system"): void {
-    this.db.db
-      .prepare(
-        `
-        INSERT INTO app_settings(key, value, updated_at)
-        VALUES('theme.mode', @value, @updatedAt)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-      `
-      )
-      .run({ value: mode, updatedAt: nowIso() });
-  }
 }

@@ -7,7 +7,7 @@ import { DRIVER_METADATA } from "../services/driver-metadata.js";
 
 export const createStorageSchema = z.object({
   name: z.string().min(1),
-  provider: z.enum(["local", "agent", "s3", "webdav", "sftp", "ftp", "smb", "filen", "gdrive", "onedrive"]),
+  provider: z.enum(["local", "agent", "s3", "webdav", "sftp", "ftp", "smb", "filen", "koofr", "gdrive", "onedrive"]),
   accentColor: z.union([
     z.enum(["sky", "emerald", "amber", "violet", "rose", "cyan", "teal", "indigo"]),
     z.string().regex(/^#[0-9a-fA-F]{6}$/)
@@ -17,7 +17,7 @@ export const createStorageSchema = z.object({
   remark: z.string().optional(),
   disabled: z.boolean().optional(),
   rootPath: z.string().default("/"),
-  options: z.record(z.unknown()).optional()
+  options: z.record(z.string(), z.unknown()).optional()
 });
 
 const patchStorageSchema = createStorageSchema.partial();
@@ -25,7 +25,7 @@ const reorderStoragesSchema = z.object({
   ids: z.array(z.string().min(1)).min(1)
 });
 const testStorageSchema = createStorageSchema.partial().extend({
-  provider: z.enum(["local", "agent", "s3", "webdav", "sftp", "ftp", "smb", "filen", "gdrive", "onedrive"])
+  provider: z.enum(["local", "agent", "s3", "webdav", "sftp", "ftp", "smb", "filen", "koofr", "gdrive", "onedrive"])
 });
 
 const asText = (value: unknown): string => String(value ?? "").trim();
@@ -161,6 +161,22 @@ export const validateStoragePayload = (payload: z.infer<typeof createStorageSche
       }
       return null;
     }
+    case "koofr": {
+      const email = getOpt("email");
+      const applicationPassword = getOpt("applicationPassword");
+      const baseUrl = getOpt("baseUrl");
+      if (!email || !applicationPassword) {
+        return "Koofr requires email and an application password";
+      }
+      if (baseUrl) {
+        try {
+          new URL(baseUrl);
+        } catch {
+          return "Koofr baseUrl must be a valid URL";
+        }
+      }
+      return null;
+    }
     case "gdrive": {
       const clientId = getOpt("clientId");
       const clientSecret = getOpt("clientSecret");
@@ -211,29 +227,22 @@ const buildProbeStorage = (payload: z.infer<typeof testStorageSchema>): StorageC
 });
 
 export const registerStorageRoutes = (app: FastifyInstance, ctx: AppContext): void => {
-  app.get("/api/storages/drivers", async () => ({ ok: true, data: DRIVER_METADATA }));
+  app.get("/api/storages/drivers", async () => ({
+    ok: true,
+    data: DRIVER_METADATA.filter((driver) => driver.implemented)
+  }));
 
   app.get("/api/storages/drivers/validate", async () => {
-    const runtimeBindings = new Map(
-      ctx.drivers.getRuntimeBindings().map((entry) => [entry.provider, entry.usesRemoteStub])
-    );
-
-    const providers = DRIVER_METADATA.map((driver) => {
-      const usesRemoteStub = runtimeBindings.get(driver.provider) ?? false;
-      const hasRealDriver = driver.implemented && !usesRemoteStub;
-      return {
-        provider: driver.provider,
-        displayName: driver.displayName,
-        implemented: driver.implemented,
-        usesRemoteStub,
-        hasRealDriver
-      };
-    });
+    const providers = DRIVER_METADATA.map((driver) => ({
+      provider: driver.provider,
+      displayName: driver.displayName,
+      implemented: driver.implemented
+    }));
 
     return {
       ok: true,
       data: {
-        allReal: providers.every((provider) => provider.hasRealDriver),
+        allReal: providers.every((provider) => provider.implemented),
         providers
       }
     };
@@ -261,10 +270,15 @@ export const registerStorageRoutes = (app: FastifyInstance, ctx: AppContext): vo
       const probe = buildProbeStorage(payload);
       const probeDriver = ctx.drivers.resolve(probe);
       if (probeDriver.init) {
-        const { entryCount } = await probeDriver.init(probe);
+        const { entryCount, mountOptions } = await probeDriver.init(probe);
         return {
           ok: true,
-          data: { success: true, message: `Connected. Root folder contains ${entryCount} entries.`, entryCount }
+          data: {
+            success: true,
+            message: `Connected. Root folder contains ${entryCount} entries.`,
+            entryCount,
+            ...(mountOptions ? { mountOptions } : {})
+          }
         };
       }
 

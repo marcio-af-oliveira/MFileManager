@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
-import type { DriverMetadata } from "@mfm/shared";
+import type { DriverFieldOption, DriverMetadata } from "@mfm/shared";
 import { BaseModal } from "./BaseModal";
+import { AccentContourPreview } from "./AccentContour";
+import { DEFAULT_STORAGE_ACCENT } from "../../lib/accent";
 
 interface AddStorageWizardProps {
   open: boolean;
   drivers: DriverMetadata[];
   loadingDrivers: boolean;
   onClose: () => void;
-  onTest: (payload: Record<string, unknown>) => Promise<{ success: boolean; message: string }>;
+  onTest: (payload: Record<string, unknown>) => Promise<{ success: boolean; message: string; mountOptions?: DriverFieldOption[] }>;
   onSave: (payload: Record<string, unknown>) => Promise<void>;
 }
 
@@ -24,9 +26,11 @@ export const AddStorageWizard = ({
   const [search, setSearch] = useState("");
   const [name, setName] = useState("");
   const [mountPath, setMountPath] = useState("/");
-  const [accentColor, setAccentColor] = useState("#38bdf8");
+  const [accentColor, setAccentColor] = useState(DEFAULT_STORAGE_ACCENT);
   const [remark, setRemark] = useState("");
   const [options, setOptions] = useState<Record<string, unknown>>({});
+  // Choices a select field gets from a successful connection test, keyed by field key.
+  const [fetchedOptions, setFetchedOptions] = useState<Record<string, DriverFieldOption[]>>({});
   const [disabled, setDisabled] = useState(false);
   const [status, setStatus] = useState<string>("");
 
@@ -55,9 +59,10 @@ export const AddStorageWizard = ({
     setSelectedProvider("");
     setName("");
     setMountPath("/");
-    setAccentColor("#38bdf8");
+    setAccentColor(DEFAULT_STORAGE_ACCENT);
     setRemark("");
     setOptions({});
+    setFetchedOptions({});
     setDisabled(false);
     setStatus("");
     setSearch("");
@@ -117,7 +122,7 @@ export const AddStorageWizard = ({
                   key={driver.provider}
                   className={
                     selectedProvider === driver.provider
-                      ? "rounded-xl border-2 border-sky-400 bg-sky-400/20 p-3 text-left"
+                      ? "rounded-xl border-2 ui-selection p-3 text-left"
                       : "ui-panel ui-border rounded-xl border p-3 text-left"
                   }
                   onClick={() => {
@@ -168,7 +173,7 @@ export const AddStorageWizard = ({
               <div className="flex items-center gap-2">
                 <input
                   type="color"
-                  className="h-9 w-14 cursor-pointer rounded border border-[var(--border-main)] bg-transparent p-1"
+                  className="h-9 w-14 cursor-pointer rounded border border-border bg-transparent p-1"
                   value={accentColor}
                   onChange={(event) => setAccentColor(event.target.value)}
                 />
@@ -176,10 +181,11 @@ export const AddStorageWizard = ({
                   className="ui-input w-full rounded-lg border px-3 py-2 font-mono text-xs"
                   value={accentColor}
                   onChange={(event) => setAccentColor(event.target.value)}
-                  placeholder="#38bdf8"
+                  placeholder="#RRGGBB"
                 />
               </div>
               <p className="ui-muted mt-1 text-xs">Pick any color for this storage marker.</p>
+              <AccentContourPreview accentColor={accentColor} />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold">Note (optional)</label>
@@ -202,6 +208,19 @@ export const AddStorageWizard = ({
                     />
                     Enabled
                   </label>
+                ) : field.type === "select" ? (
+                  <select
+                    className="ui-input w-full rounded-lg border px-3 py-2"
+                    value={String(options[field.key] ?? "")}
+                    onChange={(event) => setOptions((prev) => ({ ...prev, [field.key]: event.target.value }))}
+                  >
+                    <option value="">Default (primary)</option>
+                    {[...(field.options ?? []), ...(fetchedOptions[field.key] ?? [])].map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
                 ) : (
                   <input
                     className="ui-input w-full rounded-lg border px-3 py-2"
@@ -225,7 +244,7 @@ export const AddStorageWizard = ({
         {step === 3 && selectedDriver ? (
           <div className="space-y-3">
             <button
-              className="ui-border rounded-lg border px-3 py-2"
+              className="btn btn-primary"
               onClick={async () => {
                 const payload = {
                   provider: selectedDriver.provider,
@@ -239,6 +258,10 @@ export const AddStorageWizard = ({
                 };
                 const result = await onTest(payload);
                 setStatus(result.message);
+                const selectField = selectedDriver.fields.find((field) => field.type === "select");
+                if (selectField && result.mountOptions) {
+                  setFetchedOptions((prev) => ({ ...prev, [selectField.key]: result.mountOptions ?? [] }));
+                }
               }}
             >
               Test connection
