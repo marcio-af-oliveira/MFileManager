@@ -29,6 +29,12 @@ its tests untouched.
    the toolbar). `MenuOverlay` extracted from ContextMenu for reuse; `onCreateFolder` /
    `onCreateFile` props wired from App.tsx. Frontend-only — no automated tests; needs
    manual UI verification.
+5. **Per-task delete + Clear Completed includes cancelled** (`task-manager.ts`, `routes/tasks.ts`,
+   `TasksZone.tsx`, `api.ts`): new `TaskManager.remove()` + `DELETE /api/tasks/:taskId`
+   (404 when unknown); TasksZone shows a Delete (trash) button on completed/cancelled
+   tasks; "Clear Completed" now removes completed AND cancelled (static route
+   `/api/tasks/completed` still wins over the parametric one). SSE "removed" events update
+   the UI. Tests in `task-manager.test.ts` + new `task-routes.test.ts`.
 
 ## Immediate Next Steps
 1. Commit this session's changes.

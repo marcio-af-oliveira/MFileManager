@@ -116,10 +116,22 @@ export class TaskManager {
     return task;
   }
 
+  remove(taskId: string): TaskItem | null {
+    const index = this.state.tasks.findIndex((t) => t.id === taskId);
+    if (index === -1) {
+      return null;
+    }
+    const [removed] = this.state.tasks.splice(index, 1);
+    this.cancelled.delete(taskId);
+    this.events.emit("removed", removed);
+    return removed;
+  }
+
   clearCompleted(): void {
-    const removed = this.state.tasks.filter((t) => t.status === "completed");
-    this.state.tasks = this.state.tasks.filter((t) => t.status !== "completed");
+    const removed = this.state.tasks.filter((t) => t.status === "completed" || t.status === "cancelled");
+    this.state.tasks = this.state.tasks.filter((t) => t.status !== "completed" && t.status !== "cancelled");
     for (const task of removed) {
+      this.cancelled.delete(task.id);
       this.events.emit("removed", task);
     }
   }

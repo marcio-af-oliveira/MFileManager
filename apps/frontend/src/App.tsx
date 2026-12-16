@@ -23,6 +23,7 @@ import {
   createStorage,
   deleteStorage,
   deleteStoragePin,
+  deleteTask,
   extractArchive,
   fetchTasks,
   fetchIntegrations,
@@ -1469,11 +1470,20 @@ export const App = (): JSX.Element => {
             errorMessage: "Failed to retry task"
           });
         }}
+        onDelete={async (taskId) => {
+          await executeAction(async () => {
+            await deleteTask(taskId);
+            setTasks((current) => current.filter((task) => task.id !== taskId));
+          }, {
+            successMessage: "Task deleted",
+            errorMessage: "Failed to delete task"
+          });
+        }}
         onClearCompleted={async () => {
           await executeAction(async () => {
             await apiSend("/api/tasks/completed", "DELETE");
-            setTasks((current) => current.filter((task) => task.status !== "completed"));
-            pushToast("Completed tasks cleared", "info");
+            setTasks((current) => current.filter((task) => task.status !== "completed" && task.status !== "cancelled"));
+            pushToast("Completed and cancelled tasks cleared", "info");
           }, {
             errorMessage: "Failed to clear completed tasks"
           });

@@ -16,7 +16,8 @@ suites must be run green before the task is considered done. No exceptions.**
 | `webdav-driver.test.ts` | WebDAV driver against `helpers/fake-webdav.ts` |
 | `storage-config-file.test.ts` | `storages.json` seed application (`applyStorageConfigFile`) |
 | `storage-service.test.ts` | `reorderStorages` (order normalization regression), error cases |
-| `task-manager.test.ts` | queued-task cancel start-guard, retry clearing cancelled flag, clearCompleted |
+| `task-manager.test.ts` | queued-task cancel start-guard, retry clearing cancelled flag, remove(), clearCompleted (completed+cancelled) |
+| `task-routes.test.ts` | `DELETE /api/tasks/:taskId`, 404, `DELETE /api/tasks/completed` clearing completed+cancelled |
 | `create-file-route.test.ts` | `POST /api/fs/create-file` via Fastify inject + local driver (empty file, validation, cache invalidation) |
 | `theme-contrast.test.ts` | Theme token contrast (frontend theming, run from backend suite) |
 

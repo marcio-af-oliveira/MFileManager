@@ -65,14 +65,42 @@ test("cancel of a completed task is a no-op", () => {
   assert.equal(task.status, "completed");
 });
 
-test("clearCompleted only removes completed tasks, cancelled ones stay", () => {
+test("clearCompleted removes completed and cancelled tasks", () => {
   const manager = new TaskManager(emptyState());
   const done = manager.createTask("copy", "done");
   done.status = "completed";
   const cancelled = manager.createTask("copy", "cancelled");
   manager.cancel(cancelled.id);
+  const running = manager.createTask("copy", "running");
+  running.status = "running";
 
   manager.clearCompleted();
 
-  assert.deepEqual(manager.getTasks().map((task) => task.id), [cancelled.id]);
+  assert.deepEqual(manager.getTasks().map((task) => task.id), [running.id]);
+});
+
+test("remove deletes a single task from the list", () => {
+  const manager = new TaskManager(emptyState());
+  const first = manager.createTask("copy", "first");
+  const second = manager.createTask("copy", "second");
+
+  const removed = manager.remove(first.id);
+
+  assert.equal(removed?.id, first.id);
+  assert.deepEqual(manager.getTasks().map((task) => task.id), [second.id]);
+});
+
+test("remove returns null for an unknown task", () => {
+  const manager = new TaskManager(emptyState());
+  assert.equal(manager.remove("nope"), null);
+});
+
+test("removed task is forgotten: retry returns null and clearCompleted keeps nothing", () => {
+  const manager = new TaskManager(emptyState());
+  const task = manager.createTask("copy", "task");
+  manager.cancel(task.id);
+  manager.remove(task.id);
+
+  assert.equal(manager.retry(task.id), null);
+  assert.deepEqual(manager.getTasks(), []);
 });

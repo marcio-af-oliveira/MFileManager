@@ -45,6 +45,16 @@ export const registerTaskRoutes = (app: FastifyInstance, ctx: AppContext): void 
     return { ok: true, data: task };
   });
 
+  app.delete("/api/tasks/:taskId", async (request, reply) => {
+    const { taskId } = request.params as { taskId: string };
+    const removed = ctx.taskManager.remove(taskId);
+    if (!removed) {
+      return reply.status(404).send({ ok: false, error: "Task not found" });
+    }
+    await ctx.persist();
+    return { ok: true, data: true };
+  });
+
   app.delete("/api/tasks/completed", async () => {
     ctx.taskManager.clearCompleted();
     await ctx.persist();

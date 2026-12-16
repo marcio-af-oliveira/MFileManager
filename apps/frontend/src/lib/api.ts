@@ -144,6 +144,9 @@ export const searchEntries = (
 
 export const fetchTasks = (): Promise<TaskItem[]> => apiGet("/api/tasks");
 
+export const deleteTask = (taskId: string): Promise<boolean> =>
+  apiSend(`/api/tasks/${encodeURIComponent(taskId)}`, "DELETE");
+
 export const listStorageDrivers = (): Promise<DriverMetadata[]> => apiGet("/api/storages/drivers");
 
 export const testStorageConfig = (

@@ -1,6 +1,7 @@
 import type { StorageConfig, TaskItem } from "@mfm/shared";
 import { formatBytes } from "../../lib/format";
 import { AccentContour } from "../ui/AccentContour";
+import { TrashIcon } from "../icons/AppIcons";
 
 interface TasksZoneProps {
   open: boolean;
@@ -9,10 +10,11 @@ interface TasksZoneProps {
   onClose: () => void;
   onCancel: (taskId: string) => void;
   onRetry: (taskId: string) => void;
+  onDelete: (taskId: string) => void;
   onClearCompleted: () => void;
 }
 
-export const TasksZone = ({ open, tasks, storages, onClose, onCancel, onRetry, onClearCompleted }: TasksZoneProps): JSX.Element | null => {
+export const TasksZone = ({ open, tasks, storages, onClose, onCancel, onRetry, onDelete, onClearCompleted }: TasksZoneProps): JSX.Element | null => {
   if (!open) {
     return null;
   }
@@ -70,6 +72,16 @@ export const TasksZone = ({ open, tasks, storages, onClose, onCancel, onRetry, o
               {task.status === "failed" || task.status === "cancelled" ? (
                 <button className="btn btn-secondary btn-sm" onClick={() => onRetry(task.id)}>
                   Retry
+                </button>
+              ) : null}
+              {task.status === "completed" || task.status === "cancelled" ? (
+                <button
+                  className="btn btn-icon btn-sm text-danger"
+                  onClick={() => onDelete(task.id)}
+                  title="Delete task"
+                  aria-label={`Delete task ${task.title}`}
+                >
+                  <TrashIcon className="h-4 w-4" />
                 </button>
               ) : null}
             </div>
