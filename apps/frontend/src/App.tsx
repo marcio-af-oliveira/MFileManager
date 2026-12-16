@@ -1058,7 +1058,7 @@ export const App = (): JSX.Element => {
                   label="New Folder"
                   icon={FolderPlusIcon}
                   onClick={() => setShowCreateFolderPrompt(true)}
-                  disabled={activeActionCount > 0}
+                  disabled={!activeTab || activeActionCount > 0}
                 />
                 <ToolbarButton
                   label="New File"
@@ -1361,8 +1361,8 @@ export const App = (): JSX.Element => {
                 errorMessage: `Failed to compress ${entry.name}`
               });
             }}
-            onCreateFolder={() => setShowCreateFolderPrompt(true)}
-            onCreateFile={() => setShowCreateFilePrompt(true)}
+            onCreateFolder={activeTab ? () => setShowCreateFolderPrompt(true) : null}
+            onCreateFile={activeTab ? () => setShowCreateFilePrompt(true) : null}
           />
         </main>
       </div>

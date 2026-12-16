@@ -1,12 +1,11 @@
 # Active Context
 
 *Last updated: working tree on main, ahead of commit 0c91c5f "Improvements to search bar" —
-3 changes implemented and verified (see below), not yet committed*
+6 changes implemented and verified (see below), not yet committed*
 
 ## Current State
-Core product functional. This session implemented three fixes/features; all backend unit
-tests (90) pass, lint + theme-token check + check:stubs + full build pass. Go agent and
-its tests untouched.
+Core product functional. This session implemented six fixes/features; all backend unit
+tests (97) pass, lint + theme-token check + check:stubs pass. Go agent and its tests untouched.
 
 ## Changes In This Session (uncommitted)
 1. **Storage reorder fixed** (`services/storage-service.ts`): root cause — `reorderStorages`
@@ -26,10 +25,12 @@ its tests untouched.
    failed+cancelled. SSE events keep counts/UI in sync. Tests in `test/task-manager.test.ts`.
 4. **Empty-area context menu** (`ExplorerTable.tsx`, `ContextMenu.tsx`): right click with
    no entry under the cursor opens a menu with "New folder" / "New file" (same dialogs as
-   the toolbar). `MenuOverlay` extracted from ContextMenu for reuse; `onCreateFolder` /
-   `onCreateFile` props wired from App.tsx. Frontend-only — no automated tests; needs
-   manual UI verification.
-5. **Per-task delete + Clear Completed includes cancelled** (`task-manager.ts`, `routes/tasks.ts`,
+   the toolbar). `MenuOverlay` extracted from ContextMenu for reuse. Frontend-only, manual UI check.
+5. **No create menu without a storage** (`ExplorerTable.tsx`, `App.tsx`): `onCreateFolder`
+   / `onCreateFile` props are `(() => void) | null` (App passes `null` when `!activeTab`),
+   so the empty-area right-click menu never opens (no `preventDefault`, no overlay) when no
+   storage/tab is selected; toolbar "New Folder" now also needs `activeTab`, like "New File".
+6. **Per-task delete + Clear Completed includes cancelled** (`task-manager.ts`, `routes/tasks.ts`,
    `TasksZone.tsx`, `api.ts`): new `TaskManager.remove()` + `DELETE /api/tasks/:taskId`
    (404 when unknown); TasksZone shows a Delete (trash) button on completed/cancelled
    tasks; "Clear Completed" now removes completed AND cancelled (static route
@@ -40,7 +41,7 @@ its tests untouched.
 1. Commit this session's changes.
 2. Manual UI verification (no component test suite): drag/up-down reorder persistence across
    reload, New File dialog in browser, cancel-queued in Tasks Zone, empty-area right-click
-   menu (New folder / New file) in the explorer.
+   menu (New folder / New file) in the explorer — and that it stays hidden without a storage.
 3. Carried over: search bar flow verification (0c91c5f); agent build end-to-end (7f9c62d);
    Drive data display (1da2300) against live Google Drive.
 

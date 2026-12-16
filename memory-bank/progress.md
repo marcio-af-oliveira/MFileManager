@@ -27,6 +27,9 @@
 - Queued-task cancel added: task manager start-guard + retry flag fix + TasksZone buttons;
   tests in `test/task-manager.test.ts`.
 - Search bar improvements (0c91c5f) — needs UI verification pass.
+- Explorer: the empty-area right-click create menu is suppressed when no storage/tab is
+  selected (`onCreateFolder` / `onCreateFile` are `null` then); "New Folder" toolbar button
+  now also requires `activeTab`. Frontend-only — manual UI verification.
 - Agent build stability (7f9c62d) — verify end-to-end.
 
 ## Known Gaps / TODO

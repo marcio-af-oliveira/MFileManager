@@ -32,8 +32,9 @@ interface ExplorerTableProps {
   onDelete: (entry: FileSystemEntry) => void;
   onCompress: (entry: FileSystemEntry, mode: "here" | "to") => void;
   onExtract: (entry: FileSystemEntry, mode: "here" | "to") => void;
-  onCreateFolder: () => void;
-  onCreateFile: () => void;
+  // Null when there is no storage selected: nowhere to create into, so no create menu.
+  onCreateFolder: (() => void) | null;
+  onCreateFile: (() => void) | null;
   unavailableSizeKeys: Set<string>;
   sortKey: SortKey;
   sortDir: SortDir;
@@ -353,6 +354,10 @@ export const ExplorerTable = ({
     const entry = entryFromTarget(event.target);
     if (!entry) {
       // Right click on the empty area (no entry under the cursor): menu with create actions.
+      if (!onCreateFolder || !onCreateFile) {
+        // No storage selected means there is nothing to create into: no menu at all.
+        return;
+      }
       event.preventDefault();
       if (longPressedRef.current) {
         return;
@@ -478,20 +483,24 @@ export const ExplorerTable = ({
     return actions;
   }, [actionsBusy, contextEntry, onCompress, onDelete, onExtract, onOpen, onPinFolder]);
 
-  // Menu for a right click on the empty area, where no entry is selected.
+  // Menu for a right click on the empty area, where no entry is selected. Empty when the
+  // create actions are unavailable (no storage selected).
   const backgroundActions = useMemo(
-    () => [
-      {
-        id: "new-folder",
-        label: "New folder",
-        onClick: onCreateFolder
-      },
-      {
-        id: "new-file",
-        label: "New file",
-        onClick: onCreateFile
-      }
-    ],
+    () =>
+      !onCreateFolder || !onCreateFile
+        ? []
+        : [
+            {
+              id: "new-folder",
+              label: "New folder",
+              onClick: onCreateFolder
+            },
+            {
+              id: "new-file",
+              label: "New file",
+              onClick: onCreateFile
+            }
+          ],
     [onCreateFolder, onCreateFile]
   );
 
@@ -540,7 +549,7 @@ export const ExplorerTable = ({
         setContextEntry(null);
       }}
     >
-      {backgroundAnchor ? (
+      {backgroundAnchor && backgroundActions.length > 0 ? (
         <MenuOverlay
           anchor={backgroundAnchor}
           actions={backgroundActions}
