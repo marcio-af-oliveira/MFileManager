@@ -120,11 +120,14 @@ export class StorageService {
     const storagesById = new Map(this.state.storages.map((storage) => [storage.id, storage]));
     const reordered: StorageConfig[] = [];
 
-    for (const id of ids) {
+    for (const [index, id] of ids.entries()) {
       const storage = storagesById.get(id);
       if (!storage) {
         throw new Error(`Storage ${id} not found`);
       }
+      // Assign the new order here; normalizeOrder sorts by the order field, so leaving the
+      // stale values would silently undo the reorder.
+      storage.order = index;
       reordered.push(storage);
       storagesById.delete(id);
     }

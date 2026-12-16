@@ -20,9 +20,14 @@
 - **Guards**: `check-stubs.mjs`, `check-theme-tokens.mjs`, backend unit + integration tests.
 
 ## In Progress / Recently Touched
+- Storage reorder bug FIXED: `reorderStorages` was undone by `normalizeOrder()` sorting on
+  stale order values; regression-tested in `test/storage-service.test.ts`.
+- Create New File added: `POST /api/fs/create-file` (empty-file upload via any driver) +
+  toolbar button/prompt; tests in `test/create-file-route.test.ts`.
+- Queued-task cancel added: task manager start-guard + retry flag fix + TasksZone buttons;
+  tests in `test/task-manager.test.ts`.
 - Search bar improvements (0c91c5f) — needs UI verification pass.
 - Agent build stability (7f9c62d) — verify end-to-end.
-- Viewer/editor pipeline (`FileViewerModal`, `text-editor.ts`) — recently expanded.
 
 ## Known Gaps / TODO
 - No automated frontend component tests (only typecheck, theme-token lint, and

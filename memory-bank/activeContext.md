@@ -1,38 +1,43 @@
 # Active Context
 
-*Last updated: after commit 0c91c5f "Improvements to search bar" (main branch)*
+*Last updated: working tree on main, ahead of commit 0c91c5f "Improvements to search bar" —
+3 changes implemented and verified (see below), not yet committed*
 
 ## Current State
-Core product is functional and deployed via Docker: 10 storage drivers, full file-op API,
-viewer/editor (media, docs, text, OnlyOffice), SSE task tracking, Go agent with automatic
-drive discovery. Recent development is UI-heavy: file viewer, folder picker, search bar.
+Core product functional. This session implemented three fixes/features; all backend unit
+tests (90) pass, lint + theme-token check + check:stubs + full build pass. Go agent and
+its tests untouched.
 
-## Critical Files Most Recently Modified (last 3 commits)
-- `apps/frontend/src/App.tsx` — main orchestration, large changes (+223 lines)
-- `apps/frontend/src/components/viewer/FileViewerModal.tsx` (+498), `OnlyOfficeViewer.tsx` (new)
-- `apps/frontend/src/components/ui/FolderPickerDialog.tsx` (new)
-- `apps/frontend/src/lib/text-editor.ts` (new, +170), `structured-format.ts` (new),
-  `file-kind.ts` — file type detection/editing pipeline
-- `apps/frontend/src/components/layout/{TopBar,Sidebar}.tsx`, `explorer/ExplorerTable.tsx` —
-  search bar improvements (latest commit 0c91c5f)
-- `apps/frontend/src/components/icons/AppIcons.tsx` — icon set extended
-- `apps/backend/src/routes/fs.ts` — signed-content, transcode, validate-sizes
-- `agent/` — build fixes (7f9c62d); mounts auto-discovery (dce8336)
-
-## Bug / Feature In Progress
-- **Search bar improvements** (commit 0c91c5f, current head): Sidebar + TopBar +
-  ExplorerTable. Immediate work is verifying the flow: query typed in TopBar/Sidebar
-  filters the explorer table live and interacts correctly with multi-select and tabs.
-- **Agent build verification**: confirm `go build ./...` and the built binary pass end-to-end
-  after 7f9c62d (`fm-agent version|doctor|drives|serve`).
+## Changes In This Session (uncommitted)
+1. **Storage reorder fixed** (`services/storage-service.ts`): root cause — `reorderStorages`
+   reassigned the array but `normalizeOrder()` sorted by the STALE `order` values, silently
+   undoing the reorder. Fix: assign `storage.order = index` inside the reorder loop before
+   normalizing. UI (Sidebar up/down buttons in App.tsx `onMoveStorage`) was already correct.
+   Regression tests in `test/storage-service.test.ts`.
+2. **Create New File** (`routes/fs.ts` `POST /api/fs/create-file` + `lib/api.ts` `createFile`
+   + App.tsx "New File" toolbar button with `FilePlusIcon` + PromptDialog): creates an empty
+   file via `driver.upload` (works for every provider), validates filename (no /, \, ., ..),
+   invalidates parent folder-size cache; dialog refreshes listing with
+   `loadEntries({ refreshSizes: true })`. Tests in `test/create-file-route.test.ts`.
+3. **Cancel queued tasks** (`services/task-manager.ts`, `TasksZone.tsx`): `cancel()` now
+   accepts queued/running/paused (no-op otherwise); `runCopyTask` checks the cancelled flag
+   before starting so a queued-cancel never runs; `retry()` clears the stale cancelled flag
+   (was re-cancelling immediately). TasksZone: Cancel shown for queued+running, Retry for
+   failed+cancelled. SSE events keep counts/UI in sync. Tests in `test/task-manager.test.ts`.
+4. **Empty-area context menu** (`ExplorerTable.tsx`, `ContextMenu.tsx`): right click with
+   no entry under the cursor opens a menu with "New folder" / "New file" (same dialogs as
+   the toolbar). `MenuOverlay` extracted from ContextMenu for reuse; `onCreateFolder` /
+   `onCreateFile` props wired from App.tsx. Frontend-only — no automated tests; needs
+   manual UI verification.
 
 ## Immediate Next Steps
-1. Exercise the search flow in the UI (`npm run dev` + `npm run dev:frontend`); fix any
-   regressions in `TopBar.tsx` / `ExplorerTable.tsx`.
-2. Verify agent: `cd agent && go build ./... && go test ./...`, then `fm-agent doctor`.
-3. Check Drive data display fixes (1da2300) against a live Google Drive storage.
-4. After any code change, update this file (≤50 lines) and `progress.md`.
+1. Commit this session's changes.
+2. Manual UI verification (no component test suite): drag/up-down reorder persistence across
+   reload, New File dialog in browser, cancel-queued in Tasks Zone, empty-area right-click
+   menu (New folder / New file) in the explorer.
+3. Carried over: search bar flow verification (0c91c5f); agent build end-to-end (7f9c62d);
+   Drive data display (1da2300) against live Google Drive.
 
-## Open Questions / Watch-outs
+## Watch-outs
 - Theme tokens are lint-enforced — new UI must use `theme/tokens.css` variables.
 - Signed-content auth bypass is intentional; don't "fix" it without replacing the mechanism.

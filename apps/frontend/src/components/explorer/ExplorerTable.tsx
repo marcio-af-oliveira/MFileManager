@@ -6,7 +6,7 @@ import type { EntryGroup } from "../../lib/listing";
 import type { OpenMode, SelectMode } from "../../lib/selection";
 import { isZoomableMode } from "../../lib/views";
 import { ArrowUpIcon, FileIcon, FolderIcon, PinIcon, TrashIcon } from "../icons/AppIcons";
-import { ContextMenu } from "../ui/ContextMenu";
+import { ContextMenu, MenuOverlay } from "../ui/ContextMenu";
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_TOLERANCE_PX = 10;
@@ -32,6 +32,8 @@ interface ExplorerTableProps {
   onDelete: (entry: FileSystemEntry) => void;
   onCompress: (entry: FileSystemEntry, mode: "here" | "to") => void;
   onExtract: (entry: FileSystemEntry, mode: "here" | "to") => void;
+  onCreateFolder: () => void;
+  onCreateFile: () => void;
   unavailableSizeKeys: Set<string>;
   sortKey: SortKey;
   sortDir: SortDir;
@@ -102,6 +104,8 @@ export const ExplorerTable = ({
   onDelete,
   onCompress,
   onExtract,
+  onCreateFolder,
+  onCreateFile,
   unavailableSizeKeys,
   sortKey,
   sortDir,
@@ -116,6 +120,7 @@ export const ExplorerTable = ({
 }: ExplorerTableProps): JSX.Element => {
   const [contextAnchor, setContextAnchor] = useState<{ x: number; y: number } | null>(null);
   const [contextEntry, setContextEntry] = useState<FileSystemEntry | null>(null);
+  const [backgroundAnchor, setBackgroundAnchor] = useState<{ x: number; y: number } | null>(null);
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
   const selectedSet = useMemo(() => new Set(selectedPaths), [selectedPaths]);
   const selectionActive = selectedPaths.length > 0;
@@ -137,6 +142,7 @@ export const ExplorerTable = ({
     if (!selectedSet.has(entry.path)) {
       onSelect(entry, "replace");
     }
+    setBackgroundAnchor(null);
     setContextEntry(entry);
     setContextAnchor({ x, y });
   };
@@ -346,6 +352,12 @@ export const ExplorerTable = ({
   const onBodyContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
     const entry = entryFromTarget(event.target);
     if (!entry) {
+      // Right click on the empty area (no entry under the cursor): menu with create actions.
+      event.preventDefault();
+      if (longPressedRef.current) {
+        return;
+      }
+      setBackgroundAnchor({ x: event.clientX, y: event.clientY });
       return;
     }
     event.preventDefault();
@@ -466,6 +478,23 @@ export const ExplorerTable = ({
     return actions;
   }, [actionsBusy, contextEntry, onCompress, onDelete, onExtract, onOpen, onPinFolder]);
 
+  // Menu for a right click on the empty area, where no entry is selected.
+  const backgroundActions = useMemo(
+    () => [
+      {
+        id: "new-folder",
+        label: "New folder",
+        onClick: onCreateFolder
+      },
+      {
+        id: "new-file",
+        label: "New file",
+        onClick: onCreateFile
+      }
+    ],
+    [onCreateFolder, onCreateFile]
+  );
+
   const showColumn = (column: DetailsColumn): boolean => !hiddenColumns.includes(column);
   // Gutter, name, the visible optional columns, and actions.
   const columnCount = 3 + OPTIONAL_COLUMNS.filter(showColumn).length;
@@ -511,6 +540,13 @@ export const ExplorerTable = ({
         setContextEntry(null);
       }}
     >
+      {backgroundAnchor ? (
+        <MenuOverlay
+          anchor={backgroundAnchor}
+          actions={backgroundActions}
+          onClose={() => setBackgroundAnchor(null)}
+        />
+      ) : null}
       <div
         ref={scrollRef}
         className="ui-panel ui-border explorer-scroll min-h-0 flex-1 overflow-auto overscroll-contain rounded-2xl border"

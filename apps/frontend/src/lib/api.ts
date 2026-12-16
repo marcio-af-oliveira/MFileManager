@@ -107,8 +107,10 @@ export const fileContentUrl = (storageId: string, path: string, inline: boolean)
 export const fileTranscodeUrl = (storageId: string, path: string): string =>
   `/api/fs/transcode?storageId=${encodeURIComponent(storageId)}&path=${encodeURIComponent(path)}`;
 
-export const saveTextFile = async (storageId: string, path: string, text: string): Promise<void> => {
-  const slash = path.lastIndexOf("/");
+export const createFile = (storageId: string, path: string): Promise<boolean> =>
+  apiSend("/api/fs/create-file", "POST", { storageId, path });
+
+export const saveTextFile = async (storageId: string, path: string, text: string): Promise<void> => {  const slash = path.lastIndexOf("/");
   const directory = slash <= 0 ? "/" : path.slice(0, slash);
   const name = path.slice(slash + 1);
 

@@ -19,6 +19,7 @@ import {
   authLogout,
   authMe,
   compressEntries,
+  createFile,
   createStorage,
   deleteStorage,
   deleteStoragePin,
@@ -49,6 +50,7 @@ import {
   ClearSelectionIcon,
   CopyIcon,
   DownloadIcon,
+  FilePlusIcon,
   FolderPlusIcon,
   MenuIcon,
   MoveIcon,
@@ -176,6 +178,7 @@ export const App = (): JSX.Element => {
   const [deleteStorageTarget, setDeleteStorageTarget] = useState<StorageConfig | null>(null);
   const [renamePinTarget, setRenamePinTarget] = useState<RenamePinTarget | null>(null);
   const [showCreateFolderPrompt, setShowCreateFolderPrompt] = useState(false);
+  const [showCreateFilePrompt, setShowCreateFilePrompt] = useState(false);
   const [showPinFolderPrompt, setShowPinFolderPrompt] = useState(false);
   const [bulkDeleteTargets, setBulkDeleteTargets] = useState<FileSystemEntry[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
@@ -1057,6 +1060,12 @@ export const App = (): JSX.Element => {
                   disabled={activeActionCount > 0}
                 />
                 <ToolbarButton
+                  label="New File"
+                  icon={FilePlusIcon}
+                  onClick={() => setShowCreateFilePrompt(true)}
+                  disabled={!activeTab || activeActionCount > 0}
+                />
+                <ToolbarButton
                   label="Pin Current Folder"
                   icon={PinIcon}
                   onClick={() => setShowPinFolderPrompt(true)}
@@ -1351,6 +1360,8 @@ export const App = (): JSX.Element => {
                 errorMessage: `Failed to compress ${entry.name}`
               });
             }}
+            onCreateFolder={() => setShowCreateFolderPrompt(true)}
+            onCreateFile={() => setShowCreateFilePrompt(true)}
           />
         </main>
       </div>
@@ -1592,6 +1603,38 @@ export const App = (): JSX.Element => {
           });
           setShowCreateFolderPrompt(false);
           await loadEntries();
+        }}
+      />
+
+      <PromptDialog
+        open={showCreateFilePrompt}
+        title="Create file"
+        label="File name"
+        placeholder="e.g. notes.txt"
+        confirmLabel="Create"
+        onClose={() => setShowCreateFilePrompt(false)}
+        onConfirm={async (fileName) => {
+          if (!activeTab) {
+            setShowCreateFilePrompt(false);
+            return;
+          }
+          if (fileName === "." || fileName === "..") {
+            throw new Error("File name cannot be . or ..");
+          }
+          if (/[/\\]/.test(fileName)) {
+            throw new Error("File name cannot include / or \\");
+          }
+          const target = `${activeTab.currentPath.replace(/\/$/, "")}/${fileName}`;
+          await executeAction(async () => {
+            await createFile(activeTab.storageId, target);
+          }, {
+            successMessage: `File ${fileName} created`,
+            errorMessage: `Failed to create file ${fileName}`,
+            rethrow: true
+          });
+          setShowCreateFilePrompt(false);
+          // The parent folder's cached size changed, so rescan sizes as well.
+          await loadEntries({ refreshSizes: true });
         }}
       />
 

@@ -244,6 +244,34 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     return { ok: true, data: true };
   });
 
+  app.post("/api/fs/create-file", async (request, reply) => {
+    const body = request.body as { storageId?: string; path?: string };
+    if (!body.storageId || !body.path) {
+      return reply.status(400).send({ ok: false, error: "storageId and path are required" });
+    }
+    const slash = body.path.lastIndexOf("/");
+    const directory = slash <= 0 ? "/" : body.path.slice(0, slash);
+    const filename = body.path.slice(slash + 1);
+    if (!filename || filename === "." || filename === "..") {
+      return reply.status(400).send({ ok: false, error: "A file name is required" });
+    }
+    if (/[/\\]/.test(filename)) {
+      return reply.status(400).send({ ok: false, error: "File name cannot include / or \\" });
+    }
+
+    const storage = ctx.storageService.mustFind(body.storageId);
+    const driver = ctx.drivers.resolve(storage);
+    try {
+      await driver.upload(storage, directory, [{ filename, data: Buffer.alloc(0) }]);
+    } catch (error) {
+      const mapped = toDriverError(error);
+      return reply.status(502).send({ ok: false, error: mapped.message, code: mapped.code });
+    }
+    ctx.folderSizeCache.invalidate(body.storageId, directory);
+    await ctx.persist();
+    return { ok: true, data: true };
+  });
+
   app.post("/api/fs/delete", async (request, reply) => {
     const body = request.body as { storageId?: string; path?: string };
     if (!body.storageId || !body.path) {

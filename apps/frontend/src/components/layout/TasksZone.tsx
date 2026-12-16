@@ -62,12 +62,12 @@ export const TasksZone = ({ open, tasks, storages, onClose, onCancel, onRetry, o
               <span>{formatBytes(task.progress.speedBytesPerSec)}/s</span>
             </div>
             <div className="mt-1 flex gap-2">
-              {task.status === "running" ? (
+              {task.status === "queued" || task.status === "running" ? (
                 <button className="btn btn-secondary btn-sm" onClick={() => onCancel(task.id)}>
                   Cancel
                 </button>
               ) : null}
-              {task.status === "failed" ? (
+              {task.status === "failed" || task.status === "cancelled" ? (
                 <button className="btn btn-secondary btn-sm" onClick={() => onRetry(task.id)}>
                   Retry
                 </button>

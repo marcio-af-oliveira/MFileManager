@@ -91,6 +91,10 @@ export class TaskManager {
   }
 
   cancel(taskId: string): void {
+    const task = this.state.tasks.find((t) => t.id === taskId);
+    if (!task || (task.status !== "queued" && task.status !== "running" && task.status !== "paused")) {
+      return;
+    }
     this.cancelled.add(taskId);
     this.updateStatus(taskId, "cancelled");
   }
@@ -100,6 +104,8 @@ export class TaskManager {
     if (!task) {
       return null;
     }
+    // Otherwise the run loop would see the stale cancelled flag and cancel again immediately.
+    this.cancelled.delete(taskId);
     task.status = "queued";
     task.errorLog = undefined;
     task.progress.percent = 0;
@@ -134,6 +140,13 @@ export class TaskManager {
   }
 
   async runCopyTask(task: TaskItem, source: string, destination: string): Promise<void> {
+    // The task may have been cancelled while queued; it must not start in that case.
+    if (this.cancelled.has(task.id)) {
+      task.status = "cancelled";
+      this.events.emit("updated", task);
+      return;
+    }
+
     const files = await gatherFiles(source, destination);
     task.progress.totalItems = files.length;
     task.progress.totalBytes = files.reduce((acc, item) => acc + item.size, 0);

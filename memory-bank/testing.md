@@ -15,6 +15,9 @@ suites must be run green before the task is considered done. No exceptions.**
 | `koofr-driver.test.ts` | Koofr driver against `helpers/fake-koofr.ts` |
 | `webdav-driver.test.ts` | WebDAV driver against `helpers/fake-webdav.ts` |
 | `storage-config-file.test.ts` | `storages.json` seed application (`applyStorageConfigFile`) |
+| `storage-service.test.ts` | `reorderStorages` (order normalization regression), error cases |
+| `task-manager.test.ts` | queued-task cancel start-guard, retry clearing cancelled flag, clearCompleted |
+| `create-file-route.test.ts` | `POST /api/fs/create-file` via Fastify inject + local driver (empty file, validation, cache invalidation) |
 | `theme-contrast.test.ts` | Theme token contrast (frontend theming, run from backend suite) |
 
 Helpers: `test/helpers/fake-agent.ts`, `fake-koofr.ts`, `fake-webdav.ts` (in-memory fake

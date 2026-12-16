@@ -21,6 +21,14 @@ export const FileIcon: FC<IconProps> = (props) => (
   </IconBase>
 );
 
+export const FilePlusIcon: FC<IconProps> = (props) => (
+  <IconBase {...props}>
+    <path d="M7 3h7l5 5v13H7z" />
+    <path d="M14 3v5h5" />
+    <path d="M12 11v6M9 14h6" />
+  </IconBase>
+);
+
 export const SearchIcon: FC<IconProps> = (props) => (
   <IconBase {...props}>
     <circle cx="11" cy="11" r="7" />
