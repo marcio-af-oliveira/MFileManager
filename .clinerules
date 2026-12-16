@@ -1,0 +1,57 @@
+# MFileManager — Mandatory rules for any model working in this repository
+
+## Persistent memory workflow (follow in this exact order)
+
+### 1. At the start of EVERY task
+- Read `memory-bank/projectbrief.md` first (project objective and scope).
+- Then read `memory-bank/activeContext.md` (current state, bug/feature in progress).
+- Read `memory-bank/architecture.md` and `memory-bank/systemPatterns.md` before touching
+  backend, frontend, or agent code; read `memory-bank/techContext.md` before running any
+  command. Do NOT skip this in favor of exploring the repository.
+- Read `memory-bank/testing.md` before writing or running any code: it maps every test
+  suite and states what must be tested for each kind of change.
+- Do not read every file in the memory bank each time: productContext.md is background —
+  read it only when the task touches UX/product behavior; progress.md only when planning
+  or finishing a task.
+
+### 2. While exploring
+- Never explore the entire repository. Open only the 2 or 3 files directly related to the
+  user's request (locate them with the directory maps in architecture.md / systemPatterns.md).
+- NEVER read `node_modules/`, `vendor/`, `dist/`, `build/`, `package-lock.json`, `go.sum`,
+  `data/`, or `.env`.
+
+### 3. Before running commands
+- Consult `memory-bank/techContext.md` (commands) and `memory-bank/conventions.md`
+  (patterns/naming). Do not guess commands or flags.
+
+### 4. While coding
+- Follow the patterns in `memory-bank/systemPatterns.md`: AppContext DI, StorageDriver
+  interface, `{ ok, data|error }` responses, zod validation from `@mfm/shared`, theme
+  tokens for frontend styles, Go stdlib with `fmt.Errorf("...: %w", err)`.
+- Minimal diffs. Do not refactor unrelated code, reformat files, or add license headers.
+
+### 5. Testing is MANDATORY — every new feature and every fix
+- Any new feature or behavior must come with a test (see the "When to Test What" table in
+  `memory-bank/testing.md`). No feature is complete without one.
+- Any bug fix must include a regression test that fails before the fix and passes after.
+  If reproducing it in an automated test is impossible, say so explicitly in the response
+  and describe the manual verification performed.
+- Driver changes must go through the shared `driver-contract.ts` (unit fake + integration
+  where a real server exists).
+- Agent changes must include/extend `*_test.go` beside the code.
+- Never mark a task done with failing or skipped tests. If a test cannot pass, stop and
+  report why instead of deleting or weakening it.
+
+### 6. Before completing ANY task that modified code
+- Run ALL suites relevant to what you touched (testing.md, "When to Test What"): backend
+  unit `npm run test -w @mfm/backend`, integration when drivers/routes changed (with
+  `docker-compose.test.yml` up), `cd agent && go test ./...` when the agent changed,
+  `npm run lint` always, `npm run check:stubs` when backend code changed.
+- Update `memory-bank/activeContext.md` (≤50 lines): what changed, current state, which
+  tests were added/run, next steps.
+- Update `memory-bank/progress.md` if you completed or started a significant feature/fix.
+- Keep the "Last updated" line in activeContext.md current (commit + branch).
+
+## Communication
+- Keep responses and code comments direct and concise to save context tokens. No filler
+  words, no restating the request, no narrating obvious steps.

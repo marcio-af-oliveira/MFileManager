@@ -4,6 +4,7 @@ node_modules
 dist
 coverage
 .data
+.continue
 apps/backend/data
 docs/prompts
 data

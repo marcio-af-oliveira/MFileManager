@@ -1,0 +1,38 @@
+# Progress — MFileManager
+
+## What Works (implemented and committed)
+- **Backend API**: auth (login/logout/me, bcrypt, sessions in SQLite), storage CRUD +
+  reorder + pins + test + diagnostics, full `/api/fs/*` file ops, search, tasks with SSE,
+  integrations (OnlyOffice config, signed-content), `/health`.
+- **Storage drivers (10)**: local, agent, s3, webdav, ftp, sftp, smb, filen, koofr,
+  gdrive, onedrive — all behind `StorageDriver`; archive-capable drivers run
+  compress/extract remotely as pollable jobs.
+- **Frontend**: multi-tab workspace, sidebar with usage bars and pins, explorer table with
+  context menu and multi-select, add/edit storage wizards, folder picker, bulk transfer,
+  toasts/confirms, file viewer (pdf.js, video, mammoth docs, excel, structured formats,
+  text editor), OnlyOffice viewer, tasks zone with live progress.
+- **Go agent**: serve/doctor/drives/version subcommands, token auth (sha256 + subtle
+  compare), virtual-path fs ops, mount discovery (Linux statfs, portable fallbacks),
+  async archive jobs with byte progress. Go tests exist for server, drives, archive,
+  mountinfo.
+- **Deployment**: Dockerfile (+optional OnlyOffice bundle), docker-compose with healthcheck,
+  release workflow publishing ghcr.io image.
+- **Guards**: `check-stubs.mjs`, `check-theme-tokens.mjs`, backend unit + integration tests.
+
+## In Progress / Recently Touched
+- Search bar improvements (0c91c5f) — needs UI verification pass.
+- Agent build stability (7f9c62d) — verify end-to-end.
+- Viewer/editor pipeline (`FileViewerModal`, `text-editor.ts`) — recently expanded.
+
+## Known Gaps / TODO
+- No automated frontend component tests (only typecheck, theme-token lint, and
+  `theme-contrast.test.ts` in the backend suite) — frontend changes need manual UI
+  verification, stated explicitly in the response.
+- Google Drive data display fixed in 1da2300 — confirm against live storage.
+- OnlyOffice is optional but signed-content route is always registered; harmless without it.
+- Integration tests (drivers) require `MFM_INTEGRATION=1` plus `docker-compose.test.yml`
+  servers; not part of default lint. See `memory-bank/testing.md` for the full inventory.
+
+## Milestones Reached
+1. Multi-driver storage layer + auth → 2. Viewer/editor + OnlyOffice →
+3. Agent with automatic mount discovery → 4. UI polish (tabs, search, viewer) — current.
