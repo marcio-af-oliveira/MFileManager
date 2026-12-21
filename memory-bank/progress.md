@@ -24,6 +24,9 @@
   stale order values; regression-tested in `test/storage-service.test.ts`.
 - Create New File added: `POST /api/fs/create-file` (empty-file upload via any driver) +
   toolbar button/prompt; tests in `test/create-file-route.test.ts`.
+- Rename added: `POST /api/fs/rename` (validate, 404/409 checks via parent listing, in-place
+  `driver.move`) + right-click "Rename" and toolbar "Rename Selected" (PencilIcon) +
+  PromptDialog; tests in `test/rename-route.test.ts`. Frontend needs manual UI verification.
 - Queued-task cancel added: task manager start-guard + retry flag fix + TasksZone buttons;
   tests in `test/task-manager.test.ts`.
 - Search bar improvements (0c91c5f) — needs UI verification pass.

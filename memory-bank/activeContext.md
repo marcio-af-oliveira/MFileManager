@@ -1,11 +1,12 @@
 # Active Context
 
 *Last updated: working tree on main, ahead of commit 0c91c5f "Improvements to search bar" —
-6 changes implemented and verified (see below), not yet committed*
+7 changes implemented and verified (see below), not yet committed*
 
 ## Current State
-Core product functional. This session implemented six fixes/features; all backend unit
-tests (97) pass, lint + theme-token check + check:stubs pass. Go agent and its tests untouched.
+Core product functional. This session implemented six fixes/features plus file rename; all
+backend unit tests (104) pass, lint + theme-token check + check:stubs pass. Go agent and its
+tests untouched.
 
 ## Changes In This Session (uncommitted)
 1. **Storage reorder fixed** (`services/storage-service.ts`): root cause — `reorderStorages`
@@ -36,12 +37,19 @@ tests (97) pass, lint + theme-token check + check:stubs pass. Go agent and its t
    tasks; "Clear Completed" now removes completed AND cancelled (static route
    `/api/tasks/completed` still wins over the parametric one). SSE "removed" events update
    the UI. Tests in `task-manager.test.ts` + new `task-routes.test.ts`.
+7. **Rename** (`routes/fs.ts` `POST /api/fs/rename` + `lib/api.ts` `renameEntry` + App.tsx
+   toolbar "Rename Selected" with `PencilIcon` + ExplorerTable context menu "Rename" +
+   PromptDialog): validates newName (no /, \, ., .., same name), one parent listing checks
+   source existence (404) and destination collision (409), same name is a no-op, renames via
+   `driver.move` in-place, invalidates parent folder-size cache. Works for every driver.
+   Tests in `test/rename-route.test.ts` (7 cases).
 
 ## Immediate Next Steps
 1. Commit this session's changes.
 2. Manual UI verification (no component test suite): drag/up-down reorder persistence across
    reload, New File dialog in browser, cancel-queued in Tasks Zone, empty-area right-click
-   menu (New folder / New file) in the explorer — and that it stays hidden without a storage.
+   menu (New folder / New file) in the explorer — and that it stays hidden without a storage,
+   Rename via context menu and toolbar (pre-filled dialog, 409 on collision toast).
 3. Carried over: search bar flow verification (0c91c5f); agent build end-to-end (7f9c62d);
    Drive data display (1da2300) against live Google Drive.
 

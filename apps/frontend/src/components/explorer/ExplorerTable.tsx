@@ -29,6 +29,7 @@ interface ExplorerTableProps {
   onSetSelection: (paths: string[]) => void;
   onClearSelection: () => void;
   onPinFolder: (entry: FileSystemEntry) => void;
+  onRename: (entry: FileSystemEntry) => void;
   onDelete: (entry: FileSystemEntry) => void;
   onCompress: (entry: FileSystemEntry, mode: "here" | "to") => void;
   onExtract: (entry: FileSystemEntry, mode: "here" | "to") => void;
@@ -102,6 +103,7 @@ export const ExplorerTable = ({
   onSetSelection,
   onClearSelection,
   onPinFolder,
+  onRename,
   onDelete,
   onCompress,
   onExtract,
@@ -436,6 +438,11 @@ export const ExplorerTable = ({
         id: "open",
         label: "Open",
         onClick: () => onOpen(contextEntry)
+      },
+      {
+        id: "rename",
+        label: "Rename",
+        onClick: () => onRename(contextEntry)
       }
     ];
 
@@ -481,7 +488,7 @@ export const ExplorerTable = ({
     );
 
     return actions;
-  }, [actionsBusy, contextEntry, onCompress, onDelete, onExtract, onOpen, onPinFolder]);
+  }, [actionsBusy, contextEntry, onCompress, onDelete, onExtract, onOpen, onPinFolder, onRename]);
 
   // Menu for a right click on the empty area, where no entry is selected. Empty when the
   // create actions are unavailable (no storage selected).

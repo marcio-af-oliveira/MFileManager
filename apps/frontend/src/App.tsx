@@ -32,6 +32,7 @@ import {
   listStorageDrivers,
   listStorages,
   requestFolderSize,
+  renameEntry,
   validateSizes,
   testStorageConfig,
   searchEntries,
@@ -55,6 +56,7 @@ import {
   FolderPlusIcon,
   MenuIcon,
   MoveIcon,
+  PencilIcon,
   PinIcon,
   RefreshIcon,
   SearchIcon,
@@ -171,6 +173,7 @@ export const App = (): JSX.Element => {
     () => localStorage.getItem("mfm_tasks_open") === "true"
   );
   const [deleteTarget, setDeleteTarget] = useState<FileSystemEntry | null>(null);
+  const [renameTarget, setRenameTarget] = useState<FileSystemEntry | null>(null);
   const [previewTarget, setPreviewTarget] = useState<FileSystemEntry | null>(null);
   const [drivers, setDrivers] = useState<DriverMetadata[]>([]);
   const [driversLoading, setDriversLoading] = useState(false);
@@ -1076,6 +1079,17 @@ export const App = (): JSX.Element => {
               <ToolbarSeparator />
               <ToolbarGroup label="Selected item">
                 <ToolbarButton
+                  label="Rename Selected"
+                  icon={PencilIcon}
+                  onClick={() => {
+                    const target = selectedEntries[0];
+                    if (target) {
+                      setRenameTarget(target);
+                    }
+                  }}
+                  disabled={selectedEntries.length !== 1 || activeActionCount > 0}
+                />
+                <ToolbarButton
                   label="Download Selected"
                   icon={DownloadIcon}
                   onClick={() => {
@@ -1330,6 +1344,7 @@ export const App = (): JSX.Element => {
               });
             }}
             onDelete={(entry) => setDeleteTarget(entry)}
+            onRename={(entry) => setRenameTarget(entry)}
             onExtract={(entry, mode) => {
               if (mode === "to") {
                 setExtractArchiveRequest({
@@ -1407,6 +1422,40 @@ export const App = (): JSX.Element => {
               current.map((tab) => (tab.id === activeTab.id ? { ...tab, selectedPaths: [] } : tab))
             );
           }
+        }}
+      />
+
+      <PromptDialog
+        open={Boolean(renameTarget)}
+        title="Rename item"
+        label="New name"
+        placeholder="e.g. notes.txt"
+        initialValue={renameTarget?.name ?? ""}
+        confirmLabel="Rename"
+        onClose={() => setRenameTarget(null)}
+        onConfirm={async (newName) => {
+          if (!renameTarget) {
+            setRenameTarget(null);
+            return;
+          }
+          if (newName === "." || newName === "..") {
+            throw new Error("Name cannot be . or ..");
+          }
+          if (/[/\\]/.test(newName)) {
+            throw new Error("Name cannot include / or \\");
+          }
+          if (newName === renameTarget.name) {
+            throw new Error("New name is the same as the current name");
+          }
+          await executeAction(async () => {
+            await renameEntry(renameTarget.storageId, renameTarget.path, newName);
+          }, {
+            successMessage: `Renamed ${renameTarget.name} to ${newName}`,
+            errorMessage: `Failed to rename ${renameTarget.name}`,
+            rethrow: true
+          });
+          setRenameTarget(null);
+          await loadEntries();
         }}
       />
 

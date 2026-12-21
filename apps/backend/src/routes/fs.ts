@@ -272,6 +272,62 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     return { ok: true, data: true };
   });
 
+  app.post("/api/fs/rename", async (request, reply) => {
+    const body = request.body as { storageId?: string; path?: string; newName?: string };
+    if (!body.storageId || !body.path) {
+      return reply.status(400).send({ ok: false, error: "storageId and path are required" });
+    }
+    const newName = body.newName?.trim();
+    if (!newName) {
+      return reply.status(400).send({ ok: false, error: "A new name is required" });
+    }
+    if (newName === "." || newName === "..") {
+      return reply.status(400).send({ ok: false, error: "New name cannot be . or .." });
+    }
+    if (/[/\\]/.test(newName)) {
+      return reply.status(400).send({ ok: false, error: "New name cannot include / or \\" });
+    }
+
+    const slash = body.path.lastIndexOf("/");
+    const directory = slash <= 0 ? "/" : body.path.slice(0, slash);
+    const currentName = body.path.slice(slash + 1);
+    if (newName === currentName) {
+      // Nothing to do when the name did not change.
+      return { ok: true, data: true };
+    }
+
+    const storage = ctx.storageService.mustFind(body.storageId);
+    const driver = ctx.drivers.resolve(storage);
+
+    // One listing of the parent answers both checks: the source must exist, and the new
+    // name must be free. Works for every driver since all implement list().
+    let siblings: FileSystemEntry[];
+    try {
+      siblings = await driver.list(storage, directory);
+    } catch (error) {
+      const mapped = toDriverError(error);
+      const status = mapped.code === "PATH_NOT_FOUND" ? 404 : 502;
+      return reply.status(status).send({ ok: false, error: mapped.message, code: mapped.code });
+    }
+    if (!siblings.some((entry) => entry.name === currentName)) {
+      return reply.status(404).send({ ok: false, error: `${body.path} no longer exists`, code: "PATH_NOT_FOUND" });
+    }
+    if (siblings.some((entry) => entry.name === newName)) {
+      return reply.status(409).send({ ok: false, error: `A file or folder named ${newName} already exists` });
+    }
+
+    try {
+      await driver.move(storage, body.path, `${directory}/${newName}`);
+    } catch (error) {
+      const mapped = toDriverError(error);
+      const status = mapped.code === "PATH_NOT_FOUND" ? 404 : 502;
+      return reply.status(status).send({ ok: false, error: mapped.message, code: mapped.code });
+    }
+    ctx.folderSizeCache.invalidate(body.storageId, directory);
+    await ctx.persist();
+    return { ok: true, data: true };
+  });
+
   app.post("/api/fs/delete", async (request, reply) => {
     const body = request.body as { storageId?: string; path?: string };
     if (!body.storageId || !body.path) {

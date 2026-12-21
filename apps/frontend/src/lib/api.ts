@@ -110,6 +110,9 @@ export const fileTranscodeUrl = (storageId: string, path: string): string =>
 export const createFile = (storageId: string, path: string): Promise<boolean> =>
   apiSend("/api/fs/create-file", "POST", { storageId, path });
 
+export const renameEntry = (storageId: string, path: string, newName: string): Promise<boolean> =>
+  apiSend("/api/fs/rename", "POST", { storageId, path, newName });
+
 export const saveTextFile = async (storageId: string, path: string, text: string): Promise<void> => {  const slash = path.lastIndexOf("/");
   const directory = slash <= 0 ? "/" : path.slice(0, slash);
   const name = path.slice(slash + 1);
