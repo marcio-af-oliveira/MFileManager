@@ -48,6 +48,8 @@ test("rename renames a file and keeps its contents", async () => {
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.json().ok, true);
+    // Regression: root-level destinations must be single-slashed ("/new.txt", not "//new.txt").
+    assert.equal(response.json().data.path, "/new.txt");
     assert.equal((await readFile(join(rootDir, "new.txt"), "utf8")), "hello");
     await assert.rejects(stat(join(rootDir, "old.txt")));
   } finally {
@@ -131,6 +133,7 @@ test("rename with the same name is a no-op", async () => {
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.json().ok, true);
+    assert.equal(response.json().data.path, "/same.txt");
     assert.ok((await stat(join(rootDir, "same.txt"))).isFile());
   } finally {
     await app.close();

@@ -110,8 +110,12 @@ export const fileTranscodeUrl = (storageId: string, path: string): string =>
 export const createFile = (storageId: string, path: string): Promise<boolean> =>
   apiSend("/api/fs/create-file", "POST", { storageId, path });
 
-export const renameEntry = (storageId: string, path: string, newName: string): Promise<boolean> =>
+export const renameEntry = (storageId: string, path: string, newName: string): Promise<{ path: string }> =>
   apiSend("/api/fs/rename", "POST", { storageId, path, newName });
+
+// Duplicates a file as "<name>.bak" next to the original, replacing an existing backup.
+export const backupEntry = (storageId: string, path: string): Promise<{ path: string }> =>
+  apiSend("/api/fs/backup", "POST", { storageId, path });
 
 export const saveTextFile = async (storageId: string, path: string, text: string): Promise<void> => {  const slash = path.lastIndexOf("/");
   const directory = slash <= 0 ? "/" : path.slice(0, slash);

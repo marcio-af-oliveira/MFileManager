@@ -18,6 +18,7 @@ import {
   authLogin,
   authLogout,
   authMe,
+  backupEntry,
   compressEntries,
   createFile,
   createStorage,
@@ -87,12 +88,14 @@ import {
   type FolderView
 } from "./lib/views";
 import { groupEntries, sortEntries } from "./lib/listing";
+import { uniqueCopyName } from "./lib/paste";
 import { detectTemplate, templateView, type TemplateId } from "./lib/templates";
 import { AddStorageWizard } from "./components/ui/AddStorageWizard";
 import { EditStorageDialog } from "./components/ui/EditStorageDialog";
 import { BulkTransferDialog } from "./components/ui/BulkTransferDialog";
 import { FolderPickerDialog } from "./components/ui/FolderPickerDialog";
 import { PromptDialog } from "./components/ui/PromptDialog";
+import { PasteConflictDialog } from "./components/ui/PasteConflictDialog";
 import { ToastStack } from "./components/ui/ToastStack";
 import { documentTitle, sanitizeRestoredTitle } from "./lib/tabs";
 
@@ -174,6 +177,9 @@ export const App = (): JSX.Element => {
   );
   const [deleteTarget, setDeleteTarget] = useState<FileSystemEntry | null>(null);
   const [renameTarget, setRenameTarget] = useState<FileSystemEntry | null>(null);
+  // Clipboard for the right-click Copy/Paste flow. In-memory only: it clears on reload.
+  const [clipboardEntry, setClipboardEntry] = useState<FileSystemEntry | null>(null);
+  const [pasteConflict, setPasteConflict] = useState<{ entry: FileSystemEntry; destinationPath: string } | null>(null);
   const [previewTarget, setPreviewTarget] = useState<FileSystemEntry | null>(null);
   const [drivers, setDrivers] = useState<DriverMetadata[]>([]);
   const [driversLoading, setDriversLoading] = useState(false);
@@ -808,6 +814,73 @@ export const App = (): JSX.Element => {
     return `${root}/${name}`;
   };
 
+  const onCopyEntry = (entry: FileSystemEntry): void => {
+    setClipboardEntry(entry);
+    pushToast(`Copied ${entry.name}`, "info");
+  };
+
+  // Right-click Backup: duplicates the file as "<name>.bak" in the same folder.
+  const onBackupEntry = (entry: FileSystemEntry): void => {
+    void executeAction(async () => {
+      await backupEntry(entry.storageId, entry.path);
+      await loadEntries();
+    }, {
+      successMessage: `Backup created: ${entry.name}.bak`,
+      errorMessage: `Failed to create backup of ${entry.name}`
+    });
+  };
+
+  // Copies the clipboard entry into the given destination path. Overwrite removes the
+  // existing item first so every driver gets clean replace semantics.
+  const runPaste = async (entry: FileSystemEntry, destinationPath: string, overwrite: boolean): Promise<void> => {
+    if (!activeTab) {
+      return;
+    }
+    await executeAction(async () => {
+      if (overwrite) {
+        await apiSend("/api/fs/delete", "POST", { storageId: activeTab.storageId, path: destinationPath });
+      }
+      await apiSend("/api/fs/copy", "POST", {
+        sourceStorageId: entry.storageId,
+        sourcePath: entry.path,
+        destinationStorageId: activeTab.storageId,
+        destinationPath
+      });
+      await loadEntries();
+      setTasksOpen(true);
+    }, {
+      successMessage: `Pasted ${entry.name}`,
+      errorMessage: `Failed to paste ${entry.name}`
+    });
+  };
+
+  // Right-click Paste on the empty area: copies the clipboard entry into the current folder,
+  // asking first when a same-named item already exists.
+  const requestPaste = (): void => {
+    if (!activeTab || !clipboardEntry) {
+      return;
+    }
+    const entry = clipboardEntry;
+    const currentPath = normalizePath(activeTab.currentPath);
+    if (entry.type === "folder") {
+      const entryRoot = entry.path.replace(/\/+$/, "");
+      if (currentPath === entryRoot || currentPath.startsWith(`${entryRoot}/`)) {
+        pushToast("Cannot paste a folder into itself", "error");
+        return;
+      }
+    }
+    const destinationPath = joinPath(activeTab.currentPath, entry.name);
+    if (destinationPath === entry.path) {
+      pushToast(`${entry.name} is already in this folder`, "info");
+      return;
+    }
+    if (entries.some((item) => item.name === entry.name)) {
+      setPasteConflict({ entry, destinationPath });
+      return;
+    }
+    void runPaste(entry, destinationPath, false);
+  };
+
   const uploadFiles = async (files: FileList | null): Promise<void> => {
     if (!activeTab || !files || files.length === 0) {
       return;
@@ -1345,6 +1418,9 @@ export const App = (): JSX.Element => {
             }}
             onDelete={(entry) => setDeleteTarget(entry)}
             onRename={(entry) => setRenameTarget(entry)}
+            onCopy={onCopyEntry}
+            onPaste={activeTab && clipboardEntry ? requestPaste : null}
+            onBackup={onBackupEntry}
             onExtract={(entry, mode) => {
               if (mode === "to") {
                 setExtractArchiveRequest({
@@ -1457,6 +1533,31 @@ export const App = (): JSX.Element => {
           setRenameTarget(null);
           await loadEntries();
         }}
+      />
+
+      <PasteConflictDialog
+        open={Boolean(pasteConflict)}
+        name={pasteConflict?.entry.name ?? ""}
+        keepBothLabel={
+          pasteConflict
+            ? `Keep both — paste as "${uniqueCopyName(pasteConflict.entry.name, new Set(entries.map((item) => item.name)))}"`
+            : "Keep both"
+        }
+        onOverwrite={() => {
+          if (!pasteConflict) return;
+          const { entry, destinationPath } = pasteConflict;
+          setPasteConflict(null);
+          void runPaste(entry, destinationPath, true);
+        }}
+        onIgnore={() => setPasteConflict(null)}
+        onKeepBoth={() => {
+          if (!pasteConflict) return;
+          const suggested = uniqueCopyName(pasteConflict.entry.name, new Set(entries.map((item) => item.name)));
+          const { entry } = pasteConflict;
+          setPasteConflict(null);
+          void runPaste(entry, joinPath(activeTab?.currentPath ?? "/", suggested), false);
+        }}
+        onClose={() => setPasteConflict(null)}
       />
 
       <FileViewerModal

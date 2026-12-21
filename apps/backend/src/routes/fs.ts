@@ -293,7 +293,7 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     const currentName = body.path.slice(slash + 1);
     if (newName === currentName) {
       // Nothing to do when the name did not change.
-      return { ok: true, data: true };
+      return { ok: true, data: { path: body.path } };
     }
 
     const storage = ctx.storageService.mustFind(body.storageId);
@@ -316,8 +316,11 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
       return reply.status(409).send({ ok: false, error: `A file or folder named ${newName} already exists` });
     }
 
+    // join() keeps root-level destinations single-slashed ("/new.txt", not "//new.txt"),
+    // which matters because remote drivers treat "//" as a distinct key or URL.
+    const destinationPath = join(directory, newName);
     try {
-      await driver.move(storage, body.path, `${directory}/${newName}`);
+      await driver.move(storage, body.path, destinationPath);
     } catch (error) {
       const mapped = toDriverError(error);
       const status = mapped.code === "PATH_NOT_FOUND" ? 404 : 502;
@@ -325,7 +328,57 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     }
     ctx.folderSizeCache.invalidate(body.storageId, directory);
     await ctx.persist();
-    return { ok: true, data: true };
+    return { ok: true, data: { path: destinationPath } };
+  });
+
+  // Duplicates a file with a ".bak" suffix appended (test1.json -> test1.json.bak).
+  // An existing backup is replaced first, so the semantics are the same on every driver.
+  app.post("/api/fs/backup", async (request, reply) => {
+    const body = request.body as { storageId?: string; path?: string };
+    if (!body.storageId || !body.path) {
+      return reply.status(400).send({ ok: false, error: "storageId and path are required" });
+    }
+    const slash = body.path.lastIndexOf("/");
+    const directory = slash <= 0 ? "/" : body.path.slice(0, slash);
+    const name = body.path.slice(slash + 1);
+    if (!name) {
+      return reply.status(400).send({ ok: false, error: "A file path is required" });
+    }
+
+    const storage = ctx.storageService.mustFind(body.storageId);
+    const driver = ctx.drivers.resolve(storage);
+
+    // One parent listing confirms the source exists and is a file, and spots an old backup.
+    let siblings: FileSystemEntry[];
+    try {
+      siblings = await driver.list(storage, directory);
+    } catch (error) {
+      const mapped = toDriverError(error);
+      const status = mapped.code === "PATH_NOT_FOUND" ? 404 : 502;
+      return reply.status(status).send({ ok: false, error: mapped.message, code: mapped.code });
+    }
+    const source = siblings.find((entry) => entry.name === name);
+    if (!source) {
+      return reply.status(404).send({ ok: false, error: `${body.path} no longer exists`, code: "PATH_NOT_FOUND" });
+    }
+    if (source.type !== "file") {
+      return reply.status(400).send({ ok: false, error: "Only files can be backed up" });
+    }
+
+    const backupPath = join(directory, `${name}.bak`);
+    try {
+      if (siblings.some((entry) => entry.name === `${name}.bak`)) {
+        await driver.remove(storage, backupPath);
+      }
+      await driver.copy(storage, body.path, backupPath);
+    } catch (error) {
+      const mapped = toDriverError(error);
+      const status = mapped.code === "PATH_NOT_FOUND" ? 404 : 502;
+      return reply.status(status).send({ ok: false, error: mapped.message, code: mapped.code });
+    }
+    ctx.folderSizeCache.invalidate(body.storageId, directory);
+    await ctx.persist();
+    return { ok: true, data: { path: backupPath } };
   });
 
   app.post("/api/fs/delete", async (request, reply) => {

@@ -6,7 +6,7 @@ import type { EntryGroup } from "../../lib/listing";
 import type { OpenMode, SelectMode } from "../../lib/selection";
 import { isZoomableMode } from "../../lib/views";
 import { ArrowUpIcon, FileIcon, FolderIcon, PinIcon, TrashIcon } from "../icons/AppIcons";
-import { ContextMenu, MenuOverlay } from "../ui/ContextMenu";
+import { ContextMenu, MenuOverlay, type ContextMenuAction } from "../ui/ContextMenu";
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_TOLERANCE_PX = 10;
@@ -30,6 +30,10 @@ interface ExplorerTableProps {
   onClearSelection: () => void;
   onPinFolder: (entry: FileSystemEntry) => void;
   onRename: (entry: FileSystemEntry) => void;
+  onCopy: (entry: FileSystemEntry) => void;
+  // Null when there is nothing to paste (empty clipboard or no storage selected).
+  onPaste: (() => void) | null;
+  onBackup: (entry: FileSystemEntry) => void;
   onDelete: (entry: FileSystemEntry) => void;
   onCompress: (entry: FileSystemEntry, mode: "here" | "to") => void;
   onExtract: (entry: FileSystemEntry, mode: "here" | "to") => void;
@@ -104,6 +108,9 @@ export const ExplorerTable = ({
   onClearSelection,
   onPinFolder,
   onRename,
+  onCopy,
+  onPaste,
+  onBackup,
   onDelete,
   onCompress,
   onExtract,
@@ -443,8 +450,22 @@ export const ExplorerTable = ({
         id: "rename",
         label: "Rename",
         onClick: () => onRename(contextEntry)
+      },
+      {
+        id: "copy",
+        label: "Copy",
+        onClick: () => onCopy(contextEntry)
       }
     ];
+
+    // Backup duplicates a file as "<name>.bak"; folders have no backup action.
+    if (contextEntry.type === "file") {
+      actions.push({
+        id: "backup",
+        label: "Backup",
+        onClick: () => onBackup(contextEntry)
+      });
+    }
 
     if (contextEntry.type === "folder") {
       actions.push({
@@ -488,28 +509,35 @@ export const ExplorerTable = ({
     );
 
     return actions;
-  }, [actionsBusy, contextEntry, onCompress, onDelete, onExtract, onOpen, onPinFolder, onRename]);
+  }, [actionsBusy, contextEntry, onBackup, onCompress, onCopy, onDelete, onExtract, onOpen, onPinFolder, onRename]);
 
-  // Menu for a right click on the empty area, where no entry is selected. Empty when the
-  // create actions are unavailable (no storage selected).
-  const backgroundActions = useMemo(
-    () =>
-      !onCreateFolder || !onCreateFile
-        ? []
-        : [
-            {
-              id: "new-folder",
-              label: "New folder",
-              onClick: onCreateFolder
-            },
-            {
-              id: "new-file",
-              label: "New file",
-              onClick: onCreateFile
-            }
-          ],
-    [onCreateFolder, onCreateFile]
-  );
+  // Menu for a right click on the empty area, where no entry is selected. Paste appears
+  // when the clipboard holds something; the create actions need a selected storage.
+  const backgroundActions = useMemo(() => {
+    const actions: ContextMenuAction[] = [];
+    if (onPaste) {
+      actions.push({
+        id: "paste",
+        label: "Paste",
+        onClick: onPaste
+      });
+    }
+    if (onCreateFolder && onCreateFile) {
+      actions.push(
+        {
+          id: "new-folder",
+          label: "New folder",
+          onClick: onCreateFolder
+        },
+        {
+          id: "new-file",
+          label: "New file",
+          onClick: onCreateFile
+        }
+      );
+    }
+    return actions;
+  }, [onCreateFolder, onCreateFile, onPaste]);
 
   const showColumn = (column: DetailsColumn): boolean => !hiddenColumns.includes(column);
   // Gutter, name, the visible optional columns, and actions.

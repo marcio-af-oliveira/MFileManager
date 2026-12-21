@@ -27,6 +27,12 @@
 - Rename added: `POST /api/fs/rename` (validate, 404/409 checks via parent listing, in-place
   `driver.move`) + right-click "Rename" and toolbar "Rename Selected" (PencilIcon) +
   PromptDialog; tests in `test/rename-route.test.ts`. Frontend needs manual UI verification.
+- Copy/Paste added: right-click Copy (in-memory clipboard) + Paste on empty area with
+  Windows-style conflict dialog (Overwrite / Ignore / "name (1)"); reuses `/api/fs/copy`.
+  Frontend-only — manual UI verification.
+- File Backup added: `POST /api/fs/backup` (duplicate file as `<name>.bak`, replaces old
+  backup) + right-click "Backup" on files; tests in `test/backup-route.test.ts`. Frontend
+  action needs manual UI verification.
 - Queued-task cancel added: task manager start-guard + retry flag fix + TasksZone buttons;
   tests in `test/task-manager.test.ts`.
 - Search bar improvements (0c91c5f) — needs UI verification pass.

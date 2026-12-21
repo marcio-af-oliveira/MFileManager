@@ -1,12 +1,12 @@
 # Active Context
 
 *Last updated: working tree on main, ahead of commit 0c91c5f "Improvements to search bar" —
-7 changes implemented and verified (see below), not yet committed*
+9 changes implemented and verified (see below), not yet committed*
 
 ## Current State
-Core product functional. This session implemented six fixes/features plus file rename; all
-backend unit tests (104) pass, lint + theme-token check + check:stubs pass. Go agent and its
-tests untouched.
+Core product functional. This session implemented seven fixes/features plus rename,
+copy/paste, and file backup; all backend unit tests (110) pass, lint + theme-token check +
+check:stubs pass. Go agent and its tests untouched.
 
 ## Changes In This Session (uncommitted)
 1. **Storage reorder fixed** (`services/storage-service.ts`): root cause — `reorderStorages`
@@ -43,13 +43,33 @@ tests untouched.
    source existence (404) and destination collision (409), same name is a no-op, renames via
    `driver.move` in-place, invalidates parent folder-size cache. Works for every driver.
    Tests in `test/rename-route.test.ts` (7 cases).
+8. **Copy/Paste** (`ExplorerTable.tsx`, `App.tsx`, new `lib/paste.ts` +
+   `components/ui/PasteConflictDialog.tsx`): right-click "Copy" on an entry stores it in an
+   in-memory clipboard (`clipboardEntry`, clears on reload); right-click on the empty area
+   shows "Paste" first (hidden when clipboard empty or no storage). Paste guards folder-into-
+   itself and same-folder no-ops, then copies via existing `POST /api/fs/copy`. On name
+   collision a dialog offers Overwrite (delete destination first, then copy), Ignore, or
+   Keep both → `uniqueCopyName` makes "name (1).ext" (counter before extension). Frontend-
+   only; no component test suite — typecheck + theme-token check + manual UI run.
+9. **File Backup** (`routes/fs.ts` `POST /api/fs/backup` + `lib/api.ts` `backupEntry` +
+   ExplorerTable "Backup" action on files + App.tsx handler): duplicates a file as
+   `<name>.bak` in the same folder (test1.json → test1.json.bak). Parent listing verifies
+   the source exists (404) and is a file (400 for folders); an existing `.bak` is removed
+   first so replace semantics are uniform across drivers; invalidates parent cache.
+   Tests in `test/backup-route.test.ts` (6 cases).
+   **Fixed while adding it**: root-level destinations built as `${dir}/${name}` produced
+   `//name` (local driver normalized it away, remote drivers would not). Backup and rename
+   now use `join(directory, name)`; rename returns `{ path }` and its tests assert the exact
+   destination as the regression guard (failed before the fix, passes after).
 
 ## Immediate Next Steps
 1. Commit this session's changes.
 2. Manual UI verification (no component test suite): drag/up-down reorder persistence across
    reload, New File dialog in browser, cancel-queued in Tasks Zone, empty-area right-click
    menu (New folder / New file) in the explorer — and that it stays hidden without a storage,
-   Rename via context menu and toolbar (pre-filled dialog, 409 on collision toast).
+   Rename via context menu and toolbar (pre-filled dialog, 409 on collision toast),
+   Copy → Paste into another folder (no conflict, Overwrite/Ignore/Keep-both dialog,
+   folder-into-itself guard), Backup on a file (creates .bak, replaces old one).
 3. Carried over: search bar flow verification (0c91c5f); agent build end-to-end (7f9c62d);
    Drive data display (1da2300) against live Google Drive.
 
