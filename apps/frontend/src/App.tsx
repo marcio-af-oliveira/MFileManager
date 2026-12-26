@@ -177,9 +177,10 @@ export const App = (): JSX.Element => {
   );
   const [deleteTarget, setDeleteTarget] = useState<FileSystemEntry | null>(null);
   const [renameTarget, setRenameTarget] = useState<FileSystemEntry | null>(null);
-  // Clipboard for the right-click Copy/Paste flow. In-memory only: it clears on reload.
-  const [clipboardEntry, setClipboardEntry] = useState<FileSystemEntry | null>(null);
-  const [pasteConflict, setPasteConflict] = useState<{ entry: FileSystemEntry; destinationPath: string } | null>(null);
+  // Clipboard for the right-click Copy/Cut → Paste flow. In-memory only: it clears on reload.
+  // A "cut" paste runs /api/fs/move (cross-server capable) and consumes the clipboard on success.
+  const [clipboard, setClipboard] = useState<{ entry: FileSystemEntry; mode: "copy" | "cut" } | null>(null);
+  const [pasteConflict, setPasteConflict] = useState<{ entry: FileSystemEntry; destinationPath: string; mode: "copy" | "cut" } | null>(null);
   const [previewTarget, setPreviewTarget] = useState<FileSystemEntry | null>(null);
   const [drivers, setDrivers] = useState<DriverMetadata[]>([]);
   const [driversLoading, setDriversLoading] = useState(false);
@@ -801,8 +802,25 @@ export const App = (): JSX.Element => {
     setActiveTabId(tab.id);
   };
 
-  const openInNewTab = (storageId: string, path: string): void => {
-    const tab = { ...createTab(storageId), currentPath: path };
+  // Sidebar targets are (storage, path) pairs: a tab already showing exactly that
+  // location is focused, otherwise a new tab is opened. Sidebar clicks never take
+  // over the current tab.
+  const openOrFocusTab = (storageId: string, path: string): void => {
+    const target = normalizePath(path).replace(/\/+$/, "") || "/";
+    const existing = tabs.find(
+      (tab) =>
+        tab.storageId === storageId && (normalizePath(tab.currentPath).replace(/\/+$/, "") || "/") === target
+    );
+    if (existing) {
+      setActiveTabId(existing.id);
+      return;
+    }
+    const savedView = loadFolderView(storageId, target);
+    const tab = {
+      ...createTab(storageId),
+      currentPath: target,
+      ...layoutFromView(savedView)
+    };
     setTabs((current) => [...current, tab]);
     setActiveTabId(tab.id);
   };
@@ -815,8 +833,14 @@ export const App = (): JSX.Element => {
   };
 
   const onCopyEntry = (entry: FileSystemEntry): void => {
-    setClipboardEntry(entry);
+    setClipboard({ entry, mode: "copy" });
     pushToast(`Copied ${entry.name}`, "info");
+  };
+
+  // Cut marks the entry for a move: its row is dimmed until Paste runs /api/fs/move with it.
+  const onCutEntry = (entry: FileSystemEntry): void => {
+    setClipboard({ entry, mode: "cut" });
+    pushToast(`Cut ${entry.name}`, "info");
   };
 
   // Right-click Backup: duplicates the file as "<name>.bak" in the same folder.
@@ -830,9 +854,14 @@ export const App = (): JSX.Element => {
     });
   };
 
-  // Copies the clipboard entry into the given destination path. Overwrite removes the
-  // existing item first so every driver gets clean replace semantics.
-  const runPaste = async (entry: FileSystemEntry, destinationPath: string, overwrite: boolean): Promise<void> => {
+  // Copies the clipboard entry (or moves it when cut) into the given destination path.
+  // Overwrite removes the existing item first so every driver gets clean replace semantics.
+  const runPaste = async (
+    entry: FileSystemEntry,
+    destinationPath: string,
+    overwrite: boolean,
+    mode: "copy" | "cut"
+  ): Promise<void> => {
     if (!activeTab) {
       return;
     }
@@ -840,29 +869,35 @@ export const App = (): JSX.Element => {
       if (overwrite) {
         await apiSend("/api/fs/delete", "POST", { storageId: activeTab.storageId, path: destinationPath });
       }
-      await apiSend("/api/fs/copy", "POST", {
+      await apiSend(mode === "cut" ? "/api/fs/move" : "/api/fs/copy", "POST", {
         sourceStorageId: entry.storageId,
         sourcePath: entry.path,
         destinationStorageId: activeTab.storageId,
         destinationPath
       });
+      if (mode === "cut") {
+        setClipboard(null);
+      }
       await loadEntries();
       setTasksOpen(true);
     }, {
-      successMessage: `Pasted ${entry.name}`,
-      errorMessage: `Failed to paste ${entry.name}`
+      successMessage: mode === "cut" ? `Moved ${entry.name}` : `Pasted ${entry.name}`,
+      errorMessage: mode === "cut" ? `Failed to move ${entry.name}` : `Failed to paste ${entry.name}`
     });
   };
 
-  // Right-click Paste on the empty area: copies the clipboard entry into the current folder,
-  // asking first when a same-named item already exists.
+  // Right-click Paste on the empty area: copies (or moves, when cut) the clipboard entry into
+  // the current folder, asking first when a same-named item already exists.
   const requestPaste = (): void => {
-    if (!activeTab || !clipboardEntry) {
+    if (!activeTab || !clipboard) {
       return;
     }
-    const entry = clipboardEntry;
+    const { entry, mode } = clipboard;
+    // The guards below compare virtual paths; they only make sense within the storage the
+    // entry was copied from — the same path on another storage is a different location.
+    const sameStorage = entry.storageId === activeTab.storageId;
     const currentPath = normalizePath(activeTab.currentPath);
-    if (entry.type === "folder") {
+    if (sameStorage && entry.type === "folder") {
       const entryRoot = entry.path.replace(/\/+$/, "");
       if (currentPath === entryRoot || currentPath.startsWith(`${entryRoot}/`)) {
         pushToast("Cannot paste a folder into itself", "error");
@@ -870,15 +905,15 @@ export const App = (): JSX.Element => {
       }
     }
     const destinationPath = joinPath(activeTab.currentPath, entry.name);
-    if (destinationPath === entry.path) {
+    if (sameStorage && destinationPath === entry.path) {
       pushToast(`${entry.name} is already in this folder`, "info");
       return;
     }
     if (entries.some((item) => item.name === entry.name)) {
-      setPasteConflict({ entry, destinationPath });
+      setPasteConflict({ entry, destinationPath, mode });
       return;
     }
-    void runPaste(entry, destinationPath, false);
+    void runPaste(entry, destinationPath, false, mode);
   };
 
   const uploadFiles = async (files: FileList | null): Promise<void> => {
@@ -1015,12 +1050,8 @@ export const App = (): JSX.Element => {
           activeStorageId={activeStorage?.id ?? ""}
           mobileOpen={sidebarOpen}
           onCloseMobile={() => setSidebarOpen(false)}
-          onNavigate={(storageId, path) => {
-            navigate(storageId, path);
-            setSidebarOpen(false);
-          }}
-          onOpenInNewTab={(storageId, path) => {
-            openInNewTab(storageId, path);
+          onOpen={(storageId, path) => {
+            openOrFocusTab(storageId, path);
             setSidebarOpen(false);
           }}
           onAddStorage={() => setShowAddStorageWizard(true)}
@@ -1419,7 +1450,13 @@ export const App = (): JSX.Element => {
             onDelete={(entry) => setDeleteTarget(entry)}
             onRename={(entry) => setRenameTarget(entry)}
             onCopy={onCopyEntry}
-            onPaste={activeTab && clipboardEntry ? requestPaste : null}
+            onCut={onCutEntry}
+            cutPath={
+              clipboard?.mode === "cut" && clipboard.entry.storageId === activeTab?.storageId
+                ? clipboard.entry.path
+                : null
+            }
+            onPaste={activeTab && clipboard ? requestPaste : null}
             onBackup={onBackupEntry}
             onExtract={(entry, mode) => {
               if (mode === "to") {
@@ -1540,22 +1577,22 @@ export const App = (): JSX.Element => {
         name={pasteConflict?.entry.name ?? ""}
         keepBothLabel={
           pasteConflict
-            ? `Keep both — paste as "${uniqueCopyName(pasteConflict.entry.name, new Set(entries.map((item) => item.name)))}"`
+            ? `Keep both — ${pasteConflict.mode === "cut" ? "move" : "paste"} as "${uniqueCopyName(pasteConflict.entry.name, new Set(entries.map((item) => item.name)))}"`
             : "Keep both"
         }
         onOverwrite={() => {
           if (!pasteConflict) return;
-          const { entry, destinationPath } = pasteConflict;
+          const { entry, destinationPath, mode } = pasteConflict;
           setPasteConflict(null);
-          void runPaste(entry, destinationPath, true);
+          void runPaste(entry, destinationPath, true, mode);
         }}
         onIgnore={() => setPasteConflict(null)}
         onKeepBoth={() => {
           if (!pasteConflict) return;
           const suggested = uniqueCopyName(pasteConflict.entry.name, new Set(entries.map((item) => item.name)));
-          const { entry } = pasteConflict;
+          const { entry, mode } = pasteConflict;
           setPasteConflict(null);
-          void runPaste(entry, joinPath(activeTab?.currentPath ?? "/", suggested), false);
+          void runPaste(entry, joinPath(activeTab?.currentPath ?? "/", suggested), false, mode);
         }}
         onClose={() => setPasteConflict(null)}
       />

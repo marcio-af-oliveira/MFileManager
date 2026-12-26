@@ -1,12 +1,13 @@
 # Active Context
 
 *Last updated: working tree on main, ahead of commit 0c91c5f "Improvements to search bar" —
-9 changes implemented and verified (see below), not yet committed*
+12 changes implemented and verified (see below), not yet committed*
 
 ## Current State
-Core product functional. This session implemented seven fixes/features plus rename,
-copy/paste, and file backup; all backend unit tests (110) pass, lint + theme-token check +
-check:stubs pass. Go agent and its tests untouched.
+Core product functional. This session implemented eight fixes/features plus rename,
+copy/paste (now cross-server), file backup, sidebar tab behavior, and Cut (move via
+clipboard); all backend unit tests (118) pass, lint + theme-token check + check:stubs
+pass. Go agent untouched.
 
 ## Changes In This Session (uncommitted)
 1. **Storage reorder fixed** (`services/storage-service.ts`): root cause — `reorderStorages`
@@ -61,6 +62,34 @@ check:stubs pass. Go agent and its tests untouched.
    `//name` (local driver normalized it away, remote drivers would not). Backup and rename
    now use `join(directory, name)`; rename returns `{ path }` and its tests assert the exact
    destination as the regression guard (failed before the fix, passes after).
+10. **Cross-server copy/paste fixed** (`services/cross-storage-transfer.ts` new,
+    `routes/fs.ts`, `services/task-manager.ts`, `App.tsx`): `/api/fs/copy|move` previously
+    required local drivers on BOTH sides when storages differed (`mustLocalDriver` threw
+    "Operation currently implemented for local driver only"), so every server↔server transfer
+    failed. New `copyBetweenStorages()` relays files/folders through the backend via the
+    generic driver interface (download→upload per file, recursive walk, mkdir keeps empty
+    folders) with runCopyTask-equivalent progress/cancel semantics; local↔local cross-storage
+    keeps the streaming `runCopyTask` path. Move route now checks `isCancelled` (new TaskManager
+    method) before deleting the source — fixes latent data loss on cancelled moves. Frontend
+    `requestPaste` guards (folder-into-itself, same-folder) are now scoped to the entry's
+    storage so cross-server pastes are not falsely blocked. Tests in
+    `test/cross-storage-copy.test.ts` (8 cases; route tests fail without the fix).
+11. **Sidebar tab behavior** (`App.tsx`, `Sidebar.tsx`): clicking any sidebar target
+     (server name, Root row, System/mount rows, pins) now goes through
+     `openOrFocusTab(storageId, path)` — focuses the existing tab showing exactly that
+     (storage, path) pair, otherwise opens a NEW tab (saved folder view applied). It no
+     longer hijacks the active tab (old `navigate` behavior for name/Root/pin clicks).
+     Sidebar's `onNavigate`/`onOpenInNewTab` props merged into one `onOpen`. In-tab
+     navigation (explorer folder open, breadcrumbs, up button) still uses `navigate`.
+     Frontend-only; typecheck + theme-token check pass — manual UI verification needed.
+12. **Cut + cross-server Move/Copy coverage** (`App.tsx`, `ExplorerTable.tsx`): right-click
+     "Cut" puts the clipboard in cut mode (state renamed `clipboardEntry` →
+     `clipboard: { entry, mode }`); the cut row renders dimmed (`opacity-50`, only in the
+     storage it was cut from). Paste in cut mode calls `POST /api/fs/move` instead of copy
+     (cross-server via `copyBetweenStorages`, already tested) and consumes the clipboard on
+     success; conflict dialog reuses Overwrite/Ignore/Keep-both with "move as" wording.
+     Move was already covered cross-server by the toolbar bulk-move dialog; Copy unchanged.
+     Backend untouched. Frontend-only; typecheck + theme-token check + manual UI check.
 
 ## Immediate Next Steps
 1. Commit this session's changes.
@@ -69,7 +98,12 @@ check:stubs pass. Go agent and its tests untouched.
    menu (New folder / New file) in the explorer — and that it stays hidden without a storage,
    Rename via context menu and toolbar (pre-filled dialog, 409 on collision toast),
    Copy → Paste into another folder (no conflict, Overwrite/Ignore/Keep-both dialog,
-   folder-into-itself guard), Backup on a file (creates .bak, replaces old one).
+   folder-into-itself guard), Backup on a file (creates .bak, replaces old one),
+   **copy/paste between two different storages (file + folder) and cross-storage bulk move**, **sidebar clicks: new tab per server unless one at that exact
+    path exists (then focus it), pins/mount rows behave the same, explorer folder clicks
+    still navigate in-tab**, **Cut → Paste across servers (file + folder): row dims after
+    Cut, move task runs, source disappears, clipboard consumed; conflict dialog in cut mode
+    says "move as"**.
 3. Carried over: search bar flow verification (0c91c5f); agent build end-to-end (7f9c62d);
    Drive data display (1da2300) against live Google Drive.
 

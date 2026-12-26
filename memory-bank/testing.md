@@ -19,6 +19,7 @@ suites must be run green before the task is considered done. No exceptions.**
 | `task-manager.test.ts` | queued-task cancel start-guard, retry clearing cancelled flag, remove(), clearCompleted (completed+cancelled) |
 | `task-routes.test.ts` | `DELETE /api/tasks/:taskId`, 404, `DELETE /api/tasks/completed` clearing completed+cancelled |
 | `create-file-route.test.ts` | `POST /api/fs/create-file` via Fastify inject + local driver (empty file, validation, cache invalidation) |
+| `cross-storage-copy.test.ts` | `copyBetweenStorages` helper (fake remote driver: file, folder tree, cancel, failures) + `POST /api/fs/copy|move` across storages via Fastify inject (regression for the local-only fallback) |
 | `theme-contrast.test.ts` | Theme token contrast (frontend theming, run from backend suite) |
 
 Helpers: `test/helpers/fake-agent.ts`, `fake-koofr.ts`, `fake-webdav.ts` (in-memory fake

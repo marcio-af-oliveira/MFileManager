@@ -99,6 +99,12 @@ export class TaskManager {
     this.updateStatus(taskId, "cancelled");
   }
 
+  // Exposed so long-running transfers outside this class (cross-storage copy) can honor
+  // cancellations between files.
+  isCancelled(taskId: string): boolean {
+    return this.cancelled.has(taskId);
+  }
+
   retry(taskId: string): TaskItem | null {
     const task = this.state.tasks.find((t) => t.id === taskId);
     if (!task) {

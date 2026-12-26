@@ -15,8 +15,9 @@ import {
 interface SidebarProps {
   storages: StorageConfig[];
   activeStorageId: string;
-  onNavigate: (storageId: string, path: string) => void;
-  onOpenInNewTab: (storageId: string, path: string) => void;
+  // Opens (storage, path) in a tab: focuses the tab already showing exactly that
+  // location, otherwise creates a new one. Never hijacks the current tab.
+  onOpen: (storageId: string, path: string) => void;
   onAddStorage: () => void;
   onEditStorage: (storage: StorageConfig) => void;
   onDeleteStorage: (storage: StorageConfig) => void;
@@ -103,8 +104,7 @@ const DriveRow = ({
 export const Sidebar = ({
   storages,
   activeStorageId,
-  onNavigate,
-  onOpenInNewTab,
+  onOpen,
   onAddStorage,
   onEditStorage,
   onDeleteStorage,
@@ -172,7 +172,7 @@ export const Sidebar = ({
             />
             <button
               className="min-w-0 flex-1 truncate text-left text-sm font-semibold hover:underline"
-              onClick={() => onNavigate(storage.id, "/")}
+              onClick={() => onOpen(storage.id, "/")}
               title={`Open ${storage.name}`}
             >
               {storage.name}
@@ -238,8 +238,8 @@ export const Sidebar = ({
                 tag="System"
                 active={active}
                 accentColor={storage.accentColor}
-                title="Open in a new tab"
-                onClick={() => onOpenInNewTab(storage.id, "/")}
+                title="Open"
+                onClick={() => onOpen(storage.id, "/")}
               />
             ) : (
               <DriveRow
@@ -249,7 +249,7 @@ export const Sidebar = ({
                 active={active}
                 accentColor={storage.accentColor}
                 title="Open storage root"
-                onClick={() => onNavigate(storage.id, "/")}
+                onClick={() => onOpen(storage.id, "/")}
               />
             )}
           </div>
@@ -264,8 +264,8 @@ export const Sidebar = ({
                     subtitle={mount.mountPath}
                     usage={mount}
                     accentColor={storage.accentColor}
-                    title="Open in a new tab"
-                    onClick={() => onOpenInNewTab(storage.id, mount.mountPath)}
+                    title="Open"
+                    onClick={() => onOpen(storage.id, mount.mountPath)}
                   />
                 ))}
               </div>
@@ -282,8 +282,8 @@ export const Sidebar = ({
                     subtitle={mount.mountPath}
                     usage={mount}
                     accentColor={storage.accentColor}
-                    title="Open in a new tab"
-                    onClick={() => onOpenInNewTab(storage.id, mount.mountPath)}
+                    title="Open"
+                    onClick={() => onOpen(storage.id, mount.mountPath)}
                   />
                 ))}
               </div>
@@ -299,7 +299,7 @@ export const Sidebar = ({
                 <div key={pin.id} className="mb-0.5 flex items-center gap-0.5">
                   <button
                     className="ui-row-hover min-w-0 flex-1 truncate rounded-md ui-fill px-1.5 py-0.5 text-left text-[12px]"
-                    onClick={() => onNavigate(storage.id, pin.path)}
+                    onClick={() => onOpen(storage.id, pin.path)}
                     title={pin.path}
                   >
                     {pin.label}

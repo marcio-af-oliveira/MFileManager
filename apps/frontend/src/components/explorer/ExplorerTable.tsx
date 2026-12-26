@@ -31,6 +31,9 @@ interface ExplorerTableProps {
   onPinFolder: (entry: FileSystemEntry) => void;
   onRename: (entry: FileSystemEntry) => void;
   onCopy: (entry: FileSystemEntry) => void;
+  onCut: (entry: FileSystemEntry) => void;
+  // Path of the entry pending cut in this storage's view (rendered dimmed), otherwise null.
+  cutPath: string | null;
   // Null when there is nothing to paste (empty clipboard or no storage selected).
   onPaste: (() => void) | null;
   onBackup: (entry: FileSystemEntry) => void;
@@ -109,6 +112,8 @@ export const ExplorerTable = ({
   onPinFolder,
   onRename,
   onCopy,
+  onCut,
+  cutPath,
   onPaste,
   onBackup,
   onDelete,
@@ -455,6 +460,11 @@ export const ExplorerTable = ({
         id: "copy",
         label: "Copy",
         onClick: () => onCopy(contextEntry)
+      },
+      {
+        id: "cut",
+        label: "Cut",
+        onClick: () => onCut(contextEntry)
       }
     ];
 
@@ -509,7 +519,7 @@ export const ExplorerTable = ({
     );
 
     return actions;
-  }, [actionsBusy, contextEntry, onBackup, onCompress, onCopy, onDelete, onExtract, onOpen, onPinFolder, onRename]);
+  }, [actionsBusy, contextEntry, onBackup, onCompress, onCopy, onCut, onDelete, onExtract, onOpen, onPinFolder, onRename]);
 
   // Menu for a right click on the empty area, where no entry is selected. Paste appears
   // when the clipboard holds something; the create actions need a selected storage.
@@ -720,7 +730,8 @@ export const ExplorerTable = ({
                     className={[
                       "explorer-row select-none",
                       selectedSet.has(entry.path) ? "" : "ui-row-hover",
-                      focusedPath === entry.path ? "explorer-row-focused" : ""
+                      focusedPath === entry.path ? "explorer-row-focused" : "",
+                      cutPath === entry.path ? "opacity-50" : ""
                     ]
                       .filter(Boolean)
                       .join(" ")}
@@ -852,7 +863,8 @@ export const ExplorerTable = ({
                       className={[
                         "explorer-row explorer-item",
                         selected ? "" : "ui-row-hover",
-                        focusedPath === entry.path ? "explorer-row-focused" : ""
+                        focusedPath === entry.path ? "explorer-row-focused" : "",
+                        cutPath === entry.path ? "opacity-50" : ""
                       ]
                         .filter(Boolean)
                         .join(" ")}

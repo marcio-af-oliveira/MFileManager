@@ -35,6 +35,19 @@
   action needs manual UI verification.
 - Queued-task cancel added: task manager start-guard + retry flag fix + TasksZone buttons;
   tests in `test/task-manager.test.ts`.
+- Cross-server copy/paste FIXED: `/api/fs/copy|move` used to require local drivers on both
+  sides for cross-storage transfers; now a generic backend relay (`copyBetweenStorages` in
+  `services/cross-storage-transfer.ts`) moves files/folders between any two drivers with task
+  progress + cancel support; move no longer deletes the source when cancelled. Paste guards in
+  App.tsx are storage-scoped. Tests in `test/cross-storage-copy.test.ts`.
+- Sidebar tab behavior: sidebar clicks (server name, Root/System/mount rows, pins) now
+  focus an existing tab at that exact (storage, path) or open a new one — they no longer
+  hijack the active tab; `openOrFocusTab` in App.tsx, Sidebar props merged into `onOpen`.
+  Frontend-only — manual UI verification.
+- Cut added: right-click "Cut" dims the row and Paste runs `/api/fs/move` (cross-server
+  capable); clipboard state is now `{ entry, mode: copy|cut }`. Move was already covered
+  cross-server by the toolbar bulk-move dialog; Copy unchanged. Frontend-only — manual UI
+  verification.
 - Search bar improvements (0c91c5f) — needs UI verification pass.
 - Explorer: the empty-area right-click create menu is suppressed when no storage/tab is
   selected (`onCreateFolder` / `onCreateFile` are `null` then); "New Folder" toolbar button

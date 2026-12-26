@@ -9,6 +9,7 @@ import type { AppContext } from "../app-context.js";
 import { toDriverError } from "../drivers/driver-error.js";
 import { LocalStorageDriver } from "../drivers/local-storage-driver.js";
 import { asArchiveCapable, type StorageDriver } from "../drivers/storage-driver.js";
+import { copyBetweenStorages } from "../services/cross-storage-transfer.js";
 import { parseByteRange } from "../utils/byte-range.js";
 import { clampPercent, nowIso } from "../utils/format.js";
 import type { ArchiveJob } from "../drivers/storage-driver.js";
@@ -422,11 +423,24 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
           return;
         }
 
-        const source = mustLocalDriver(ctx, body.sourceStorageId!);
-        const destination = mustLocalDriver(ctx, body.destinationStorageId!);
-        const sourceAbs = source.driver.resolvePath(source.storage, body.sourcePath!);
-        const destAbs = destination.driver.resolvePath(destination.storage, body.destinationPath!);
-        await ctx.taskManager.runCopyTask(task, sourceAbs, destAbs);
+        const sourceStorage = ctx.storageService.mustFind(body.sourceStorageId!);
+        const destinationStorage = ctx.storageService.mustFind(body.destinationStorageId!);
+
+        if (sourceStorage.provider === "local" && destinationStorage.provider === "local") {
+          // Both storages live on this machine: stream through the filesystem instead of buffering.
+          const source = mustLocalDriver(ctx, body.sourceStorageId!);
+          const destination = mustLocalDriver(ctx, body.destinationStorageId!);
+          const sourceAbs = source.driver.resolvePath(source.storage, body.sourcePath!);
+          const destAbs = destination.driver.resolvePath(destination.storage, body.destinationPath!);
+          await ctx.taskManager.runCopyTask(task, sourceAbs, destAbs);
+        } else {
+          await copyBetweenStorages(
+            ctx.taskManager,
+            task,
+            { storage: sourceStorage, driver: ctx.drivers.resolve(sourceStorage), path: body.sourcePath! },
+            { storage: destinationStorage, driver: ctx.drivers.resolve(destinationStorage), path: body.destinationPath! }
+          );
+        }
         ctx.folderSizeCache.invalidate(body.destinationStorageId!, body.destinationPath!);
         await ctx.persist();
       } catch (error) {
@@ -467,12 +481,30 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
           return;
         }
 
-        const source = mustLocalDriver(ctx, body.sourceStorageId!);
-        const destination = mustLocalDriver(ctx, body.destinationStorageId!);
-        const sourceAbs = source.driver.resolvePath(source.storage, body.sourcePath!);
-        const destAbs = destination.driver.resolvePath(destination.storage, body.destinationPath!);
-        await ctx.taskManager.runCopyTask(copyTask, sourceAbs, destAbs);
-        await source.driver.remove(source.storage, body.sourcePath!);
+        const sourceStorage = ctx.storageService.mustFind(body.sourceStorageId!);
+        const destinationStorage = ctx.storageService.mustFind(body.destinationStorageId!);
+
+        if (sourceStorage.provider === "local" && destinationStorage.provider === "local") {
+          // Both storages live on this machine: stream through the filesystem instead of buffering.
+          const source = mustLocalDriver(ctx, body.sourceStorageId!);
+          const destination = mustLocalDriver(ctx, body.destinationStorageId!);
+          const sourceAbs = source.driver.resolvePath(source.storage, body.sourcePath!);
+          const destAbs = destination.driver.resolvePath(destination.storage, body.destinationPath!);
+          await ctx.taskManager.runCopyTask(copyTask, sourceAbs, destAbs);
+        } else {
+          await copyBetweenStorages(
+            ctx.taskManager,
+            copyTask,
+            { storage: sourceStorage, driver: ctx.drivers.resolve(sourceStorage), path: body.sourcePath! },
+            { storage: destinationStorage, driver: ctx.drivers.resolve(destinationStorage), path: body.destinationPath! }
+          );
+        }
+        // A cancelled copy returns without throwing; deleting the source afterwards would
+        // destroy data that was never fully transferred.
+        if (ctx.taskManager.isCancelled(copyTask.id)) {
+          return;
+        }
+        await ctx.drivers.resolve(sourceStorage).remove(sourceStorage, body.sourcePath!);
         copyTask.status = "completed";
         copyTask.progress.percent = 100;
         ctx.taskManager.touch(copyTask);
