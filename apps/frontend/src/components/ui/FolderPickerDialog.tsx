@@ -7,14 +7,17 @@ interface FolderPickerDialogProps {
   open: boolean;
   title: string;
   confirmLabel: string;
-  // Compress and extract write through the source's storage, so browsing stays on one storage.
-  storage: StorageConfig | undefined;
+  // Selectable destination storages. With more than one, a storage selector is shown.
+  storages: StorageConfig[];
+  initialStorageId: string;
   initialPath: string;
-  // When set, the dialog also asks for the new archive's name.
+  // Optional line shown above the picker (for example the selected item count).
+  description?: string;
+  // When set, the dialog also asks for a name (used for new archive names).
   nameLabel?: string;
   initialName?: string;
   onClose: () => void;
-  onConfirm: (destinationPath: string, name: string) => Promise<void>;
+  onConfirm: (destinationStorageId: string, destinationPath: string, name: string) => Promise<void>;
 }
 
 const parentOf = (path: string): string => {
@@ -36,19 +39,23 @@ const splitSegments = (path: string): Array<{ label: string; path: string }> => 
   return segments;
 };
 
-// Destination picker for compress/extract: browse the folders of one storage and pick one, with an
-// optional name field for the new archive.
+// Destination folder picker: choose a storage (when several are offered) and browse its folders
+// with breadcrumbs and a folder list. The path is only changed by browsing — no manual input —
+// so a destination always points at a folder that exists on the selected storage.
 export const FolderPickerDialog = ({
   open,
   title,
   confirmLabel,
-  storage,
+  storages,
+  initialStorageId,
   initialPath,
+  description,
   nameLabel,
   initialName,
   onClose,
   onConfirm
 }: FolderPickerDialogProps): JSX.Element => {
+  const [storageId, setStorageId] = useState(initialStorageId);
   const [path, setPath] = useState(initialPath || "/");
   const [name, setName] = useState(initialName ?? "");
   const [folders, setFolders] = useState<FileSystemEntry[]>([]);
@@ -57,15 +64,18 @@ export const FolderPickerDialog = ({
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const storage = storages.find((item) => item.id === storageId);
+
   useEffect(() => {
     if (!open) {
       return;
     }
+    setStorageId(initialStorageId);
     setPath(initialPath || "/");
     setName(initialName ?? "");
     setError("");
     setSubmitting(false);
-  }, [open, initialPath, initialName]);
+  }, [open, initialStorageId, initialPath, initialName]);
 
   useEffect(() => {
     if (!open) {
@@ -74,7 +84,7 @@ export const FolderPickerDialog = ({
     let cancelled = false;
     setLoading(true);
     setBrowseError(null);
-    listEntries(storage?.id ?? "", path)
+    listEntries(storageId, path)
       .then((entries) => {
         if (!cancelled) {
           setFolders(
@@ -98,12 +108,16 @@ export const FolderPickerDialog = ({
     return () => {
       cancelled = true;
     };
-  }, [open, storage?.id, path]);
+  }, [open, storageId, path]);
 
   const segments = splitSegments(path);
 
   const confirm = async (): Promise<void> => {
     if (submitting) {
+      return;
+    }
+    if (!storageId) {
+      setError("Destination storage is required.");
       return;
     }
     const normalizedPath = path.trim() || "/";
@@ -114,7 +128,7 @@ export const FolderPickerDialog = ({
     try {
       setSubmitting(true);
       setError("");
-      await onConfirm(normalizedPath, name.trim());
+      await onConfirm(storageId, normalizedPath, name.trim());
     } catch (confirmError) {
       setError(confirmError instanceof Error ? confirmError.message : "Unable to queue the action.");
     } finally {
@@ -125,9 +139,30 @@ export const FolderPickerDialog = ({
   return (
     <BaseModal title={title} open={open} onClose={onClose} onConfirm={() => void confirm()} confirmLabel={submitting ? "Queueing..." : confirmLabel}>
       <div className="space-y-3">
-        <p className="text-sm text-muted">
-          Destination on <strong>{storage?.name ?? "storage"}</strong>
-        </p>
+        {description ? <p className="text-sm text-muted">{description}</p> : null}
+        {storages.length > 1 ? (
+          <div>
+            <label className="mb-1 block text-xs font-semibold">Destination Storage</label>
+            <select
+              className="ui-input w-full rounded-lg border px-3 py-2"
+              value={storageId}
+              onChange={(event) => {
+                setStorageId(event.target.value);
+                setPath("/");
+              }}
+            >
+              {storages.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <p className="text-sm text-muted">
+            Destination on <strong>{storage?.name ?? "storage"}</strong>
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-1 rounded-lg border p-2 text-sm" style={{ borderColor: "var(--border)" }}>
           {segments.map((segment) => (
             <button
@@ -166,15 +201,6 @@ export const FolderPickerDialog = ({
           ))}
         </div>
         {browseError ? <p className="text-xs text-danger">{browseError}</p> : null}
-        <div>
-          <label className="mb-1 block text-xs font-semibold">Destination Path</label>
-          <input
-            className="ui-input w-full rounded-lg border px-3 py-2"
-            value={path}
-            onChange={(event) => setPath(event.target.value)}
-            placeholder="/target/path"
-          />
-        </div>
         {nameLabel ? (
           <div>
             <label className="mb-1 block text-xs font-semibold">{nameLabel}</label>

@@ -22,6 +22,7 @@ import {
   compressEntries,
   createFile,
   createStorage,
+  bulkTransferEntries,
   deleteStorage,
   deleteStoragePin,
   deleteTask,
@@ -92,7 +93,6 @@ import { uniqueCopyName } from "./lib/paste";
 import { detectTemplate, templateView, type TemplateId } from "./lib/templates";
 import { AddStorageWizard } from "./components/ui/AddStorageWizard";
 import { EditStorageDialog } from "./components/ui/EditStorageDialog";
-import { BulkTransferDialog } from "./components/ui/BulkTransferDialog";
 import { FolderPickerDialog } from "./components/ui/FolderPickerDialog";
 import { PromptDialog } from "./components/ui/PromptDialog";
 import { PasteConflictDialog } from "./components/ui/PasteConflictDialog";
@@ -1894,14 +1894,15 @@ export const App = (): JSX.Element => {
         open={Boolean(extractArchiveRequest)}
         title="Extract archive to..."
         confirmLabel="Extract"
-        storage={storages.find((storage) => storage.id === extractArchiveRequest?.storageId)}
+        storages={storages.filter((storage) => storage.id === extractArchiveRequest?.storageId)}
+        initialStorageId={extractArchiveRequest?.storageId ?? ""}
         initialPath={
           extractArchiveRequest
             ? parentPath(extractArchiveRequest.archivePath)
             : activeTab?.currentPath ?? "/"
         }
         onClose={() => setExtractArchiveRequest(null)}
-        onConfirm={async (destinationPath) => {
+        onConfirm={async (_storageId, destinationPath) => {
           if (!extractArchiveRequest) {
             return;
           }
@@ -1926,7 +1927,8 @@ export const App = (): JSX.Element => {
         open={Boolean(compressRequest)}
         title="Compress to..."
         confirmLabel="Compress"
-        storage={storages.find((storage) => storage.id === compressRequest?.storageId)}
+        storages={storages.filter((storage) => storage.id === compressRequest?.storageId)}
+        initialStorageId={compressRequest?.storageId ?? ""}
         initialPath={
           compressRequest
             ? parentPath(compressRequest.paths[0] ?? "/")
@@ -1939,7 +1941,7 @@ export const App = (): JSX.Element => {
             : ""
         }
         onClose={() => setCompressRequest(null)}
-        onConfirm={async (destinationPath, name) => {
+        onConfirm={async (_storageId, destinationPath, name) => {
           if (!compressRequest) {
             return;
           }
@@ -1956,13 +1958,14 @@ export const App = (): JSX.Element => {
         }}
       />
 
-      <BulkTransferDialog
+      <FolderPickerDialog
         open={Boolean(bulkTransferRequest)}
-        mode={bulkTransferRequest?.mode ?? "copy"}
-        selectedCount={selectedEntries.length}
-        storages={storages}
+        title={bulkTransferRequest?.mode === "move" ? "Bulk Move Selected Items" : "Bulk Copy Selected Items"}
+        confirmLabel={bulkTransferRequest?.mode === "move" ? "Queue Move" : "Queue Copy"}
+        storages={storages.filter((storage) => !storage.disabled)}
         initialStorageId={activeTab?.storageId ?? storages[0]?.id ?? ""}
         initialPath={activeTab?.currentPath ?? "/"}
+        description={`Selected items: ${selectedEntries.length}`}
         onClose={() => setBulkTransferRequest(null)}
         onConfirm={async (destinationStorageId, destinationPath) => {
           if (!bulkTransferRequest || !activeTab || selectedEntries.length === 0) {
@@ -1971,25 +1974,35 @@ export const App = (): JSX.Element => {
           }
 
           const mode = bulkTransferRequest.mode;
-          const opPath = mode === "move" ? "/api/fs/move" : "/api/fs/copy";
           const normalizedDestination = destinationPath.trim() || "/";
           const targets = [...selectedEntries];
 
           for (const entry of targets) {
-            if (destinationStorageId === activeTab.storageId && joinPath(normalizedDestination, entry.name) === entry.path) {
-              throw new Error(`Destination for ${entry.name} matches source path`);
+            const target = joinPath(normalizedDestination, entry.name);
+            if (destinationStorageId === activeTab.storageId) {
+              if (target === entry.path) {
+                throw new Error(`Destination for ${entry.name} matches source path`);
+              }
+              // A folder cannot be copied or moved into itself or one of its subfolders.
+              if (entry.type === "folder") {
+                const entryRoot = entry.path.replace(/\/+$/, "");
+                const destDir = normalizedDestination.replace(/\/+$/, "") || "/";
+                if (destDir === entryRoot || destDir.startsWith(`${entryRoot}/`)) {
+                  throw new Error(`Cannot ${mode} folder ${entry.name} into itself`);
+                }
+              }
             }
           }
 
           await executeAction(async () => {
-            for (const entry of targets) {
-              await apiSend(opPath, "POST", {
-                sourceStorageId: activeTab.storageId,
-                sourcePath: entry.path,
-                destinationStorageId,
-                destinationPath: joinPath(normalizedDestination, entry.name)
-              });
-            }
+            // One backend task for the whole selection, so progress and cancellation in the
+            // Tasks Zone cover every item, including cross-storage transfers.
+            await bulkTransferEntries(
+              mode,
+              targets.map((entry) => ({ sourceStorageId: activeTab.storageId, sourcePath: entry.path })),
+              destinationStorageId,
+              normalizedDestination
+            );
             if (mode === "move") {
               setTabs((current) =>
                 current.map((tab) => (tab.id === activeTab.id ? { ...tab, selectedPaths: [] } : tab))

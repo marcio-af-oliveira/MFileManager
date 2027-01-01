@@ -151,6 +151,15 @@ export const searchEntries = (
 
 export const fetchTasks = (): Promise<TaskItem[]> => apiGet("/api/tasks");
 
+// Bulk copy/move of several items to one destination folder as a single backend task.
+export const bulkTransferEntries = (
+  mode: "copy" | "move",
+  items: Array<{ sourceStorageId: string; sourcePath: string }>,
+  destinationStorageId: string,
+  destinationPath: string
+): Promise<TaskItem> =>
+  apiSend("/api/fs/bulk", "POST", { mode, items, destinationStorageId, destinationPath });
+
 export const deleteTask = (taskId: string): Promise<boolean> =>
   apiSend(`/api/tasks/${encodeURIComponent(taskId)}`, "DELETE");
 

@@ -10,6 +10,7 @@ import { toDriverError } from "../drivers/driver-error.js";
 import { LocalStorageDriver } from "../drivers/local-storage-driver.js";
 import { asArchiveCapable, type StorageDriver } from "../drivers/storage-driver.js";
 import { copyBetweenStorages } from "../services/cross-storage-transfer.js";
+import { bulkTransfer } from "../services/bulk-transfer.js";
 import { parseByteRange } from "../utils/byte-range.js";
 import { clampPercent, nowIso } from "../utils/format.js";
 import type { ArchiveJob } from "../drivers/storage-driver.js";
@@ -519,6 +520,80 @@ export const registerFsRoutes = (app: FastifyInstance, ctx: AppContext): void =>
     })();
 
     return { ok: true, data: copyTask };
+  });
+
+  // Bulk copy/move: several source items to one destination folder as a single task with
+  // aggregate progress. Same-storage items use server-side driver copy/move; cross-storage
+  // items relay through the backend (see services/bulk-transfer.ts).
+  app.post("/api/fs/bulk", async (request, reply) => {
+    const body = request.body as {
+      mode?: string;
+      items?: Array<{ sourceStorageId?: string; sourcePath?: string }>;
+      destinationStorageId?: string;
+      destinationPath?: string;
+    };
+    if (body.mode !== "copy" && body.mode !== "move") {
+      return reply.status(400).send({ ok: false, error: "mode must be copy or move" });
+    }
+    if (!Array.isArray(body.items) || body.items.length === 0) {
+      return reply.status(400).send({ ok: false, error: "items must be a non-empty array" });
+    }
+    if (!body.destinationStorageId || !body.destinationPath) {
+      return reply.status(400).send({ ok: false, error: "destinationStorageId and destinationPath are required" });
+    }
+    for (const item of body.items) {
+      if (!item.sourceStorageId || !item.sourcePath) {
+        return reply.status(400).send({ ok: false, error: "each item needs sourceStorageId and sourcePath" });
+      }
+    }
+
+    let destinationStorage: StorageConfig;
+    const sources: Array<{ storage: StorageConfig; driver: StorageDriver; path: string }> = [];
+    try {
+      destinationStorage = ctx.storageService.mustFind(body.destinationStorageId);
+      for (const item of body.items) {
+        sources.push({
+          storage: ctx.storageService.mustFind(item.sourceStorageId!),
+          driver: ctx.drivers.resolve(ctx.storageService.mustFind(item.sourceStorageId!)),
+          path: item.sourcePath!
+        });
+      }
+    } catch {
+      return reply.status(404).send({ ok: false, error: "Storage not found" });
+    }
+
+    const task = ctx.taskManager.createTask(
+      body.mode,
+      `Bulk ${body.mode} ${sources.length} item(s) -> ${body.destinationPath}`,
+      sources[0]!.path,
+      body.destinationPath
+    );
+
+    void (async () => {
+      try {
+        await bulkTransfer(
+          ctx.taskManager,
+          task,
+          sources,
+          { storage: destinationStorage, driver: ctx.drivers.resolve(destinationStorage), path: body.destinationPath! },
+          body.mode as "copy" | "move"
+        );
+      } catch (error) {
+        task.status = "failed";
+        task.errorLog = error instanceof Error ? error.message : String(error);
+        ctx.taskManager.touch(task);
+      }
+      // Invalidate folder size caches on both sides: the destination gained entries and every
+      // source folder lost (or kept) content. Prefix "/" clears a whole storage's cache, which
+      // also covers ancestor folders whose sizes changed.
+      ctx.folderSizeCache.invalidate(body.destinationStorageId!, "/");
+      for (const item of body.items!) {
+        ctx.folderSizeCache.invalidate(item.sourceStorageId!, "/");
+      }
+      await ctx.persist();
+    })();
+
+    return { ok: true, data: task };
   });
 
   app.post("/api/fs/upload", async (request, reply) => {

@@ -20,6 +20,20 @@
 - **Guards**: `check-stubs.mjs`, `check-theme-tokens.mjs`, backend unit + integration tests.
 
 ## In Progress / Recently Touched
+- Bulk copy/move as ONE backend task (`POST /api/fs/bulk` + `services/bulk-transfer.ts`):
+  same-server and cross-server via StorageDriver, aggregate Tasks Zone progress, cancel
+  queued/running, conflict skipping with per-item error log, moves delete sources only after
+  verified destination writes, folder-size caches invalidated on both sides. Frontend bulk
+  confirm sends one request; picker offers enabled storages only; TasksZone shows current
+  file + ETA. Tests in `test/bulk-transfer.test.ts` (10 cases). Integration suite not run:
+  Docker unavailable in this environment.
+- `.clineignore` added for token optimization.
+- Local same-storage move into a not-yet-existing destination folder FIXED (driver now creates
+  the parent dir); covered by the new `file-tasks-e2e.test.ts` regression case.
+- Manual destination path inputs replaced by the browse-only multi-storage
+  `FolderPickerDialog` (bulk copy/move + compress/extract); `BulkTransferDialog` deleted;
+  bulk flow gained a folder-into-itself guard.
+- Full file-task E2E validation suite added (`test/file-tasks-e2e.test.ts`, 17 cases).
 - Storage reorder bug FIXED: `reorderStorages` was undone by `normalizeOrder()` sorting on
   stale order values; regression-tested in `test/storage-service.test.ts`.
 - Create New File added: `POST /api/fs/create-file` (empty-file upload via any driver) +

@@ -19,6 +19,8 @@ suites must be run green before the task is considered done. No exceptions.**
 | `task-manager.test.ts` | queued-task cancel start-guard, retry clearing cancelled flag, remove(), clearCompleted (completed+cancelled) |
 | `task-routes.test.ts` | `DELETE /api/tasks/:taskId`, 404, `DELETE /api/tasks/completed` clearing completed+cancelled |
 | `create-file-route.test.ts` | `POST /api/fs/create-file` via Fastify inject + local driver (empty file, validation, cache invalidation) |
+| `file-tasks-e2e.test.ts` | End-to-end validation of every file-task endpoint over HTTP against two real local storages: list, mkdir, create-file, rename (+409), copy same/cross-storage, move same/cross-storage incl. nonexistent destination dir (regression), download, delete, backup, folder-size, validate-sizes, search, compress. Extract is skipped when the `7z` binary is missing |
+| `bulk-transfer.test.ts` | Bulk copy/move as one task: same/cross-storage, recursive folders, partial failure, name conflict skip, payload validation, cache invalidation both sides, queued + running cancel, unverified-write source retention |
 | `cross-storage-copy.test.ts` | `copyBetweenStorages` helper (fake remote driver: file, folder tree, cancel, failures) + `POST /api/fs/copy|move` across storages via Fastify inject (regression for the local-only fallback) |
 | `theme-contrast.test.ts` | Theme token contrast (frontend theming, run from backend suite) |
 

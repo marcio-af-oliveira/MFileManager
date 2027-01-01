@@ -12,7 +12,7 @@ import {
   statfs
 } from "node:fs/promises";
 import type { Dirent } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, dirname } from "node:path";
 import type { ExternalMount, FileSystemEntry, StorageConfig, StorageUsage } from "@mfm/shared";
 import { ensureUnderRoot } from "../utils/pathing.js";
 import {
@@ -266,6 +266,9 @@ export class LocalStorageDriver implements StorageDriver {
   async move(storage: StorageConfig, sourcePath: string, destinationPath: string): Promise<void> {
     const source = this.resolvePath(storage, sourcePath);
     const dest = this.resolvePath(storage, destinationPath);
+    // rename() does not create parent directories; copy() does, so moves into a folder that
+    // does not exist yet would fail with ENOENT.
+    await mkdir(dirname(dest), { recursive: true });
     await rename(source, dest);
   }
 

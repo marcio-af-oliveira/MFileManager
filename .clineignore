@@ -1,0 +1,38 @@
+# Cline ignore — keep context small; mirrors .gitignore plus generated/noise paths.
+# Patterns follow .gitignore syntax.
+
+# Dependencies and build output
+node_modules/
+vendor/
+dist/
+build/
+coverage/
+**/dist/
+**/build/
+
+# Lockfiles and sums (huge, never needed for context)
+package-lock.json
+go.sum
+pnpm-lock.yaml
+yarn.lock
+
+# Runtime state and secrets
+data/
+.env
+.env.*
+!.env.example
+.data/
+apps/backend/data/
+
+# VCS and editor noise
+.git/
+.continue/
+.DS_Store
+
+# Docs and prompts not needed for coding context
+docs/prompts/
+
+# Agent build output
+agent/dist/
+
+# Memory bank is intentionally NOT ignored: .clinerules requires reading it.

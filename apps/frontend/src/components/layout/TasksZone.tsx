@@ -63,6 +63,16 @@ export const TasksZone = ({ open, tasks, storages, onClose, onCancel, onRetry, o
               </span>
               <span>{formatBytes(task.progress.speedBytesPerSec)}/s</span>
             </div>
+            {task.status === "running" ? (
+              <div className="ui-muted mt-1 space-y-0.5 text-xs">
+                {task.progress.currentItem ? (
+                  <p className="truncate" title={task.progress.currentItem}>
+                    → {task.progress.currentItem}
+                  </p>
+                ) : null}
+                {task.progress.etaSeconds !== null ? <p>ETA {task.progress.etaSeconds}s</p> : null}
+              </div>
+            ) : null}
             <div className="mt-1 flex gap-2">
               {task.status === "queued" || task.status === "running" ? (
                 <button className="btn btn-secondary btn-sm" onClick={() => onCancel(task.id)}>
